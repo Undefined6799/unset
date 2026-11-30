@@ -30,6 +30,7 @@ import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTaskListItem } from "micromark-extension-gfm-task-list-item";
 import { math } from "micromark-extension-math";
 import { drawMath, type MathBudget, type MathNode, mathBudget } from "./math.ts";
+import { between, isInlineMath } from "./math-syntax.ts";
 
 export type Inline =
   | { readonly kind: "text"; readonly text: string }
@@ -63,6 +64,14 @@ export type TableBlock = {
   readonly align: readonly ("left" | "center" | "right" | null)[];
   readonly head: readonly (readonly Inline[])[];
   readonly rows: readonly (readonly (readonly Inline[])[])[];
+  /**
+   * The lines a top-level table is written on, counted from 1 (ADR 0110 decision 5: a look is placed by them). Left
+   * out for a table inside another block and for one shown cut short, which no look is placed on.
+   */
+  readonly from?: number;
+  readonly to?: number;
+  /** Its lines' fingerprints, joined by spaces, once the page's reader has named it (place-sides.ts nameTables). */
+  readonly name?: string;
 };
 
 /** CommonMark's six heading levels. */
@@ -238,30 +247,9 @@ function inlines(nodes: readonly Phrasing[], reading: Reading): Inline[] {
   return out;
 }
 
-/**
- * Whether math between single dollars keeps Pandoc's rule, as Milkdown's Crepe 7.23.0 holds the editor to it
- * (src/feature/latex/remark.ts, remarkInlineMathGuardPlugin): the opening dollar is followed by a non-space, the
- * closing one follows a non-space and is not followed by a digit, so "$5 and $10" stays words. Math between two or more
- * dollars is kept as written.
- */
-function pricesRule(node: Positioned, reading: Reading): boolean {
-  const raw = written(reading, node);
-  if (raw.startsWith("$$")) return true;
-  const after = reading.source[node.position?.end.offset ?? 0] ?? "";
-  return !/^\$\s/.test(raw) && !/\s\$$/.test(raw) && !/\d/.test(after);
-}
-
-/**
- * The text between a refused span's dollars as it was written: micromark-extension-math 3.1.0 drops one space or line
- * ending at each end when both ends have one and there is more (math-text.js resolveMathText), and keeps a line's
- * container marks (a quote's ">") out of the value, so the value with what was dropped put back is that text.
- */
-function between(raw: string, value: string): string {
-  const first = raw[1] ?? "";
-  const last = raw[raw.length - 2] ?? "";
-  const padded = /^[ \n]$/.test(first) && /^[ \n]$/.test(last) && /[^ \n]/.test(value);
-  return padded ? `${first}${value}${last}` : value;
-}
+/** Whether math between dollars is math where it stands (math-syntax.ts). */
+const pricesRule = (node: Positioned, reading: Reading): boolean =>
+  isInlineMath(written(reading, node), reading.source[node.position?.end.offset ?? 0] ?? "");
 
 /**
  * Single-dollar math the rule refuses, as the text it is (Codex on #2019): micromark has already taken "$5 **each** or
@@ -488,20 +476,49 @@ export function topBlocks(src: string): { readonly kind: string; readonly from: 
     .map((node) => ({ kind: node.type, from: node.position?.start.line ?? 0, to: node.position?.end.line ?? 0 }));
 }
 
-export function parseReadme(src: string): Block[] {
+/** The text's lines as topBlocks counts them: line n is entry n - 1. */
+export const sourceLines = (src: string): string[] => normalised(src).split("\n");
+
+/**
+ * A top-level table with the lines it is written on, when it is shown whole, read in the same bounded parse as the
+ * page (text-reader.ts). The page also draws `$$` math, which topBlocks does not: a table such math ends early or
+ * holds has other lines here than the editor placed its look by, so no look names it (ADR 0110 decision 5, "a
+ * reader may still draw math its own way"), and the fingerprints keep every other table's look in place.
+ */
+function placed(node: Flow, shown: Block[]): Block[] {
+  const [only] = shown;
+  if (node.type !== "table" || shown.length !== 1 || only?.kind !== "table" || node.position === undefined)
+    return shown;
+  return [{ ...only, from: node.position.start.line, to: node.position.end.line }];
+}
+
+/**
+ * A card's blocks, and whether the page shows each of its top-level tables whole. It does not when MAX_BLOCKS stops
+ * the read early, or a guard shows a table as written or cut short; then a look must be counted against the tables a
+ * placement parse reads (place-sides.ts, Codex on #2028), since the page has fewer of them.
+ */
+export type CardRead = { readonly blocks: Block[]; readonly whole: boolean };
+
+export function readCardBlocks(src: string): CardRead {
   const source = normalised(src);
   try {
     const root = fromMarkdown(source, DRAW);
     const reading: Reading = { source, definitions: definitionsOf(root), cells: MAX_CELLS, math: mathBudget() };
     const blocks: Block[] = [];
+    let whole = true;
     for (const node of root.children) {
-      if (blocks.length >= MAX_BLOCKS) break;
-      blocks.push(...block(node, reading));
+      if (blocks.length >= MAX_BLOCKS) return { blocks, whole: false };
+      const shown = placed(node, block(node, reading));
+      const [first] = shown;
+      if (node.type === "table" && (first?.kind !== "table" || first.from === undefined)) whole = false;
+      blocks.push(...shown);
     }
-    return blocks;
+    return { blocks, whole };
   } catch {
     // micromark recurses once per level of nesting, so thousands of nested quotes or lists overflow the stack
-    // (a RangeError); such a card is shown as written rather than failing the page.
-    return plainText(src);
+    // (a RangeError); such a card is shown as written rather than failing the page. It shows no table.
+    return { blocks: plainText(src), whole: true };
   }
 }
+
+export const parseReadme = (src: string): Block[] => readCardBlocks(src).blocks;
