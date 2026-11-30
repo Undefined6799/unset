@@ -12,7 +12,7 @@
 # so the pair goes, and the subject-hash link to the certificate with it; bases.lock.json lists the two files as
 # stripped, and the mirror scan skips them (the link is not a secret, so it is not listed).
 
-FROM ghcr.io/undefined6799/mirror/postgres@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
+FROM ghcr.io/undefined6799/mirror/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 LABEL org.opencontainers.image.source="https://github.com/Undefined6799/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND PostgreSQL"
 # Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): the

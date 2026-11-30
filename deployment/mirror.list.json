@@ -1,6 +1,6 @@
 [
   {
-    "source": "docker.io/library/node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc",
+    "source": "docker.io/library/node:26-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5",
     "mirror": "ghcr.io/undefined6799/mirror/node",
     "stage": "runtime"
   },
@@ -15,7 +15,7 @@
     "stage": "runtime"
   },
   {
-    "source": "docker.io/library/postgres:18-trixie@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a",
+    "source": "docker.io/library/postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
     "mirror": "ghcr.io/undefined6799/mirror/postgres",
     "stage": "runtime"
   },
@@ -45,7 +45,7 @@
     "stage": "build"
   },
   {
-    "source": "gcr.io/distroless/python3-debian13:nonroot@sha256:e36c26ad81ef8c9da7605d717a22160193ab66cfbc55bd5977f429f01f6ead99",
+    "source": "gcr.io/distroless/python3-debian13:nonroot@sha256:72de1dda9d4c52c370e2ef2d93c28e3e1a8193c92058b7dfa42bace38a83d114",
     "mirror": "ghcr.io/undefined6799/mirror/python3-debian13",
     "stage": "runtime"
   },
