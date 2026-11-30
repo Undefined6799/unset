@@ -63,7 +63,7 @@ Declared in `infrastructure/postgres/package.json`:
 | Compose | Service `migrate` in `deployment/compose.dev.yaml` and `deployment/compose.local.yaml`. `PG_USER` is `migrator`. |
 | Pools | `interfaces/web/src/lib/server/compose.ts` calls `createPool` and `createLockPool` |
 
-The Postgres server is Compose service `postgres`, image `deployment/images/postgres.Dockerfile` (`FROM docker.io/library/postgres:18-trixie@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336`). `deployment/postgres/init/00-bootstrap.sh` runs at initdb and creates roles `migrator` and `tap`, databases `unset` and `tap`. `tap` is not in `roles.json`.
+The Postgres server is Compose service `postgres`, image `deployment/images/postgres.Dockerfile` (`FROM docker.io/library/postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328`). `deployment/postgres/init/00-bootstrap.sh` runs at initdb and creates roles `migrator` and `tap`, databases `unset` and `tap`. `tap` is not in `roles.json`.
 
 `unset-rewrap` is a bin in `package.json`. No Dockerfile `ENTRYPOINT` names `rewrap-cli.ts`.
 

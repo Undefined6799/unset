@@ -7,7 +7,7 @@
 # digest (P2.26b; mirror.yml copies and signs it, ADR 0033); images.test.ts holds every FROM to that lock through
 # deployment/mirror.list.json. The stages install no OS packages.
 
-FROM ghcr.io/undefined6799/mirror/node@sha256:930557a230abacbc3f4fd9b8648abf8f4bee1e17cb72195dcdfb2f709bc85b33 AS build
+FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
 # Only the web app has an image so far; any other APP fails the build instead of producing a mislabelled image.
 ARG APP=web
 WORKDIR /app
@@ -17,12 +17,12 @@ RUN test "$APP" = web && npm ci --ignore-scripts
 # reads at start holds them (images.test.ts prod_image_has_ssr_build_only).
 RUN npm run build -w @unset/interfaces-web
 
-FROM ghcr.io/undefined6799/mirror/node@sha256:930557a230abacbc3f4fd9b8648abf8f4bee1e17cb72195dcdfb2f709bc85b33 AS deps
+FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
 WORKDIR /app
 COPY . .
 RUN npm ci --ignore-scripts --omit=dev
 
-FROM ghcr.io/undefined6799/mirror/node@sha256:930557a230abacbc3f4fd9b8648abf8f4bee1e17cb72195dcdfb2f709bc85b33 AS runtime
+FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/Undefined6799/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV NODE_ENV=production
@@ -55,10 +55,6 @@ COPY --from=build /app/interfaces/web/package.json /app/interfaces/web/package.j
 COPY --from=build /app/interfaces/web/server.ts /app/interfaces/web/server.ts
 COPY --from=build /app/interfaces/web/src /app/interfaces/web/src
 COPY --from=build /app/interfaces/web/build /app/interfaces/web/build
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): the
-# base ships zlib1g 1:1.3.dfsg+really1.3.1-1+b1, and Debian fixed CVE-2026-76844 and CVE-2026-85091 in deb13u1, which
-# no upstream index carries yet. Upgrade exactly that package to exactly that version while apt is still here.
-RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # The server needs node only, so every package manager the base may ship leaves the runtime: the bundled npm (whose
 # own dependencies Trivy flags) and any yarn, corepack or pnpm, then the OS's own apt, debconf, dpkg and libapt, each
 # through its own removal verb and dpkg last, then dpkg's maintainer scripts. dpkg's database stays, without a script,

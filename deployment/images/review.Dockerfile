@@ -5,12 +5,12 @@
 # source at /app/deployment/images/review-notices (SOURCE.md there).
 # node-app.test.ts review_image_copies_every_workspace_the_process_reaches fails when a workspace is missing.
 
-FROM ghcr.io/undefined6799/mirror/node@sha256:930557a230abacbc3f4fd9b8648abf8f4bee1e17cb72195dcdfb2f709bc85b33 AS deps
+FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
 WORKDIR /app
 COPY . .
 RUN npm ci --ignore-scripts --omit=dev
 
-FROM ghcr.io/undefined6799/mirror/node@sha256:930557a230abacbc3f4fd9b8648abf8f4bee1e17cb72195dcdfb2f709bc85b33 AS runtime
+FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/Undefined6799/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND LGPL-3.0-or-later"
 ENV NODE_ENV=production
@@ -22,9 +22,6 @@ COPY --from=deps /app/domains/content /app/domains/content
 COPY --from=deps /app/infrastructure/image /app/infrastructure/image
 COPY --from=deps /app/interfaces/review /app/interfaces/review
 COPY --from=deps /app/deployment/images/review-notices /app/deployment/images/review-notices
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): as in the
-# indexer image.
-RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # The process needs node and util-linux's prlimit (each child's address-space limit) only, so every package manager
 # the base may ship leaves the runtime, apt and dpkg included, then the base's setuid and setgid files.
 # review.image.test.ts runs the built image's prlimit, so a base without it fails there.

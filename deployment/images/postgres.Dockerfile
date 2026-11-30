@@ -12,13 +12,9 @@
 # so the pair goes, and the subject-hash link to the certificate with it; bases.lock.json lists the two files as
 # stripped, and the mirror scan skips them (the link is not a secret, so it is not listed).
 
-FROM ghcr.io/undefined6799/mirror/postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+FROM ghcr.io/undefined6799/mirror/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 LABEL org.opencontainers.image.source="https://github.com/Undefined6799/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND PostgreSQL"
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): the
-# base ships zlib1g 1:1.3.dfsg+really1.3.1-1+b1, and Debian fixed CVE-2026-76844 and CVE-2026-85091 in deb13u1, which
-# no upstream index carries yet. Upgrade exactly that package to exactly that version while apt is still here.
-RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # Temporary (Alex, 2026-11-23 02:10Z, "Upgrade the four packages"; KRB5_UPGRADE in images.test.ts, expires
 # 2026-12-07): the base ships krb5 1.21.3-5+deb13u1, whose client libraries carry 14 HIGH CVEs (CVE-2026-71199,
 # CVE-2026-71200 and others; Trivy 0.76.1 on 2026-11-23) that Debian fixed in 1.21.3-5+deb13u2. No upstream
