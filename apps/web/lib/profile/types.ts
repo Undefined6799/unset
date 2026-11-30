@@ -3,6 +3,7 @@
 // every address already through safeHref, so a component never decides whether a link is safe.
 
 import type { CodeColourLimits, CodeRun } from "../editor/code-colours.ts";
+import type { MathNode } from "./math.ts";
 
 export type CardLayout = "list" | "carousel" | "grid";
 /** How the avatar is cropped (sh.unset.profile avatarShape). */
@@ -21,8 +22,23 @@ export type TableLines = {
   readonly showOutline: boolean;
 };
 
+/** One single cell side of a table (sh.unset.block.text#edge): shown, or hidden with `hide`. */
+export type TableEdge = {
+  readonly direction: "horizontal" | "vertical";
+  readonly line: number;
+  readonly cell: number;
+  readonly hide: boolean;
+};
+/** One table's single cell sides, named by a fingerprint of each of its lines (sh.unset.block.text#tableEdges). */
+export type TableSides = { readonly lines: readonly string[]; readonly edges: readonly TableEdge[] };
+
 export type CardContent =
-  | { readonly kind: "readme"; readonly text: string; readonly tableLines?: TableLines }
+  | {
+      readonly kind: "readme";
+      readonly text: string;
+      readonly tableLines?: TableLines;
+      readonly tableSides?: readonly TableSides[];
+    }
   | {
       readonly kind: "links";
       readonly title: string;
@@ -55,6 +71,8 @@ export type Inline =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "code"; readonly text: string }
   | { readonly kind: "break" }
+  /** A formula drawn in the line as MathML (math.ts); `tex` is its source. */
+  | { readonly kind: "math"; readonly tex: string; readonly tree: MathNode }
   | { readonly kind: "strong"; readonly children: readonly Inline[] }
   | { readonly kind: "em"; readonly children: readonly Inline[] }
   | { readonly kind: "del"; readonly children: readonly Inline[] }
@@ -72,11 +90,15 @@ export type Block =
   | { readonly kind: "code"; readonly text: string }
   | { readonly kind: "code"; readonly runs: readonly CodeRun[] }
   | { readonly kind: "rule" }
+  /** A display formula as MathML (math.ts). */
+  | { readonly kind: "math"; readonly tree: MathNode }
   | {
       readonly kind: "table";
       readonly align: readonly ("left" | "center" | "right" | null)[];
       readonly head: readonly (readonly Inline[])[];
       readonly rows: readonly (readonly (readonly Inline[])[])[];
+      /** The card's single cell sides placed on this table (table-sides.ts), when a look names it. */
+      readonly edges?: readonly TableEdge[];
     };
 
 export type ListBlock = {
