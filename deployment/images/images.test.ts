@@ -883,9 +883,7 @@ function osPackageProblems(dockerfile: string, listed?: ListedRuns): string[] {
     const finalFrom = all.findLast(({ text }) => FROM.test(text))?.line ?? 0;
     const user = all.find(({ line, text }) => line > finalFrom && /^USER\s/i.test(text))?.line ?? Infinity;
     const exact = (line: number, text: string) =>
-      line > finalFrom &&
-      line < user &&
-      (isListedRun(text, listed ?? listedRunsOf(kind)) || isKrb5Upgrade(text, kind));
+      line > finalFrom && line < user && (isListedRun(text, listed ?? listedRunsOf(kind)) || isKrb5Upgrade(text, kind));
     return shippedInstructions(all)
       .filter(({ line, text }) => !exact(line, text))
       .flatMap(({ line, text }) =>
