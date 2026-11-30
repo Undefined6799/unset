@@ -27,10 +27,14 @@ COPY --from=deps /app/node_modules /app/node_modules
 COPY --from=deps /app/shared/admin-envelope /app/shared/admin-envelope
 COPY --from=deps /app/interfaces/pds-admin /app/interfaces/pds-admin
 COPY --from=deps --chown=65532:65532 --chmod=0700 /stage/ /app/
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): the
+# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-12-14): the
 # base ships zlib1g 1:1.3.dfsg+really1.3.1-1+b1, and Debian fixed CVE-2026-76844 and CVE-2026-85091 in deb13u1, which
 # no upstream index carries yet. Upgrade exactly that package to exactly that version while apt is still here.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
+# Temporary (Alex, 2026-11-30, "Approve zlib and zstd to Dec 14"; ZSTD_UPGRADE in images.test.ts, expires 2026-12-14):
+# the base ships zstd 1.5.7+dfsg-1, and Debian fixed CVE-2026-124851 in deb13u1, which no upstream index carries yet.
+# Upgrade exactly libzstd1 to exactly that version while apt is still here.
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libzstd1=1.5.7+dfsg-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # The service needs node only, so every package manager the base may ship leaves the runtime, apt and dpkg included,
 # and dpkg's maintainer scripts with them, then the base's setuid and setgid files, as in node-app.Dockerfile.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
