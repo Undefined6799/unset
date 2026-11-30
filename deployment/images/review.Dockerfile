@@ -22,9 +22,13 @@ COPY --from=deps /app/domains/content /app/domains/content
 COPY --from=deps /app/infrastructure/image /app/infrastructure/image
 COPY --from=deps /app/interfaces/review /app/interfaces/review
 COPY --from=deps /app/deployment/images/review-notices /app/deployment/images/review-notices
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): as in the
+# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-12-14): as in the
 # indexer image.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
+# Temporary (Alex, 2026-11-30, "Approve zlib and zstd to Dec 14"; ZSTD_UPGRADE in images.test.ts, expires 2026-12-14):
+# the base ships zstd 1.5.7+dfsg-1, and Debian fixed CVE-2026-124851 in deb13u1, which no upstream index carries yet.
+# Upgrade exactly libzstd1 to exactly that version while apt is still here.
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libzstd1=1.5.7+dfsg-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # The process needs node and util-linux's prlimit (each child's address-space limit) only, so every package manager
 # the base may ship leaves the runtime, apt and dpkg included, then the base's setuid and setgid files.
 # review.image.test.ts runs the built image's prlimit, so a base without it fails there.

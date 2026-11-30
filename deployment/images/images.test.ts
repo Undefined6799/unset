@@ -868,7 +868,9 @@ const ZLIB_UPGRADE = {
     "RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade " +
     "zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*",
   kinds: new Set<Kind>(["node", "postgres"]),
-  expires: "2026-11-30T00:00:00Z",
+  // Extended from 2026-11-30 (Alex, 2026-11-30T05:44:37Z, "Approve zlib and zstd to Dec 14"): the newest upstream
+  // node and postgres indexes ship deb13u1, but they also ship the zstd CVE below, so the mirror scan cannot copy them.
+  expires: "2026-12-14T00:00:00Z",
 } as const;
 const isZlibUpgrade = (text: string, kind: Kind | undefined): boolean =>
   text === ZLIB_UPGRADE.line && kind !== undefined && ZLIB_UPGRADE.kinds.has(kind);
@@ -893,6 +895,34 @@ const KRB5_UPGRADE = {
 const isKrb5Upgrade = (text: string, kind: Kind | undefined): boolean =>
   text === KRB5_UPGRADE.line && kind !== undefined && KRB5_UPGRADE.kinds.has(kind);
 
+/**
+ * The third temporary upgrade, made the same way (Alex, 2026-11-30T05:44:37Z, "Approve zlib and zstd to Dec 14", on
+ * the thread's decision card): every node and postgres base ships zstd 1.5.7+dfsg-1, and Debian fixed CVE-2026-124851
+ * (HIGH, uninitialized buffer read) in 1.5.7+dfsg-1+deb13u1 (Trivy 0.76.1 on 2026-11-26). The newest
+ * node:26-trixie-slim (pushed 2026-11-24) and postgres:18-trixie (pushed 2026-11-26) indexes still ship 1.5.7+dfsg-1,
+ * so a re-pin cannot clear it. Node bases install only libzstd1; the postgres base also installs the zstd program,
+ * built from the same source and flagged too. Only the exact line for the kind, only in its final stage before USER,
+ * and only until `expires`; it goes once the locked bases ship deb13u1.
+ */
+const ZSTD_VERSION = "1.5.7+dfsg-1+deb13u1";
+const ZSTD_UPGRADE = {
+  lines: new Map<Kind, string>([
+    [
+      "node",
+      "RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade " +
+        `libzstd1=${ZSTD_VERSION} && rm -rf /var/lib/apt/lists/*`,
+    ],
+    [
+      "postgres",
+      "RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade " +
+        `libzstd1=${ZSTD_VERSION} zstd=${ZSTD_VERSION} && rm -rf /var/lib/apt/lists/*`,
+    ],
+  ]),
+  expires: "2026-12-14T00:00:00Z",
+} as const;
+const isZstdUpgrade = (text: string, kind: Kind | undefined): boolean =>
+  kind !== undefined && ZSTD_UPGRADE.lines.get(kind) === text;
+
 /** Every way the shipped stages install OS packages (amendment 3); build stages may, being scanned and never shipped. */
 function osPackageProblems(dockerfile: string, listed?: ListedRuns): string[] {
   try {
@@ -903,7 +933,10 @@ function osPackageProblems(dockerfile: string, listed?: ListedRuns): string[] {
     const exact = (line: number, text: string) =>
       line > finalFrom &&
       line < user &&
-      (isListedRun(text, listed ?? listedRunsOf(kind)) || isZlibUpgrade(text, kind) || isKrb5Upgrade(text, kind));
+      (isListedRun(text, listed ?? listedRunsOf(kind)) ||
+        isZlibUpgrade(text, kind) ||
+        isKrb5Upgrade(text, kind) ||
+        isZstdUpgrade(text, kind));
     return shippedInstructions(all)
       .filter(({ line, text }) => !exact(line, text))
       .flatMap(({ line, text }) =>
@@ -1531,6 +1564,38 @@ describe("base images", () => {
     // Alex a new date. It fails closed, like a waiver.
     expect(Date.now(), `KRB5_UPGRADE expired at ${KRB5_UPGRADE.expires}`).toBeLessThan(
       Date.parse(KRB5_UPGRADE.expires),
+    );
+  });
+
+  test("zstd_upgrade_is_exempt_only_as_written_for_its_kind_in_a_final_stage", () => {
+    const floor = "a package manager is named outside a removal command";
+    const nodeLine = ZSTD_UPGRADE.lines.get("node") ?? "";
+    const postgresLine = ZSTD_UPGRADE.lines.get("postgres") ?? "";
+    const node = `FROM ${pinnedNode} AS deps\nFROM ${pinnedNode}\n`;
+    const postgres = `FROM ${fromImages(read(POSTGRES_DOCKERFILE))[0]}\n`;
+    expect(osPackageProblems(`${node}${nodeLine}\nUSER 65532:65532`)).toEqual([]);
+    expect(osPackageProblems(`${postgres}${postgresLine}\nUSER 999:999`)).toEqual([]);
+    // Each kind's line only in that kind, before USER, in the final stage, and only word for word.
+    expect(osPackageProblems(`${node}${postgresLine}`)).toContain(`line 3: ${floor}`);
+    expect(osPackageProblems(`${postgres}${nodeLine}`)).toContain(`line 2: ${floor}`);
+    expect(osPackageProblems(`${node}USER 65532:65532\n${nodeLine}`)).toContain(`line 4: ${floor}`);
+    expect(osPackageProblems(`FROM ${pinnedNode} AS base\n${nodeLine}\nFROM base`)).toContain(`line 2: ${floor}`);
+    for (const changed of [
+      nodeLine.replace("deb13u1", "deb13u2"),
+      nodeLine.replace("libzstd1=", "curl libzstd1="),
+      nodeLine.replace(" --only-upgrade", ""),
+      `${nodeLine} && apt-get install -y curl`,
+    ]) {
+      expect(osPackageProblems(`${node}${changed}`), changed).toContain(`line 3: ${floor}`);
+    }
+    expect(ZSTD_UPGRADE.lines.has("edge")).toBe(false);
+  });
+
+  test("zstd_upgrade_exception_has_not_expired", () => {
+    // On expiry: drop the line from the Dockerfiles and this exception if the locked bases ship deb13u1, or bring Alex
+    // a new date. It fails closed, like a waiver.
+    expect(Date.now(), `ZSTD_UPGRADE expired at ${ZSTD_UPGRADE.expires}`).toBeLessThan(
+      Date.parse(ZSTD_UPGRADE.expires),
     );
   });
 
