@@ -19,6 +19,26 @@ export type CardSurface = "filled" | "outlined" | "plain";
 export type CardWidth = "full" | "half";
 export type CardLayout = "list" | "carousel" | "grid";
 export type LinkPreset = "bookCall" | "hire" | "subscribe" | "custom";
+/**
+ * The four switches for every table in a Text card (ADR 0110 point 2), each false when left out: our look with none
+ * on draws the header line and the row lines, and no column lines or outline.
+ */
+export type TableLines = {
+  readonly hideHeaderLine: boolean;
+  readonly hideRowLines: boolean;
+  readonly showColumnLines: boolean;
+  readonly showOutline: boolean;
+};
+export const TABLE_SWITCHES = ["hideHeaderLine", "hideRowLines", "showColumnLines", "showOutline"] as const;
+/** One single cell side of a table (sh.unset.block.text#edge): shown, or hidden with `hide`. */
+export type TableEdge = {
+  readonly direction: "horizontal" | "vertical";
+  readonly line: number;
+  readonly cell: number;
+  readonly hide: boolean;
+};
+/** One table's single cell sides, named by a fingerprint of each of its lines (ADR 0110 points 4-5). */
+export type TableSides = { readonly lines: readonly string[]; readonly edges: readonly TableEdge[] };
 /** Optional text is "" when unset. */
 export type CardLink = { readonly uri: string; readonly label: string; readonly description: string };
 export type CardEntry = {
@@ -44,7 +64,16 @@ export type CardPicture =
   | { readonly kind: "published"; readonly blob: Obj; readonly width: number; readonly height: number };
 /** What a page shows of a card. */
 export type ShownCardContent =
-  | { readonly kind: "readme"; readonly text: string }
+  /**
+   * `tableLines` only when a switch is on, `tableSides` only when a look is stored; an edit without them keeps the
+   * card's stored table lines.
+   */
+  | {
+      readonly kind: "readme";
+      readonly text: string;
+      readonly tableLines?: TableLines;
+      readonly tableSides?: readonly TableSides[];
+    }
   | { readonly kind: "links"; readonly title: string; readonly layout: CardLayout; readonly items: readonly CardLink[] }
   | {
       readonly kind: "collection";
@@ -196,14 +225,53 @@ function readButton(value: unknown): CardButton | null {
   return { kind: "link", preset, uri: text(value.uri), label: text(value.label) };
 }
 
+/** A Text card's table switches, or null when none is on. */
+function tableLinesOf(style: unknown): TableLines | null {
+  if (!isObject(style) || !TABLE_SWITCHES.some((name) => style[name] === true)) return null;
+  const on = (name: (typeof TABLE_SWITCHES)[number]) => style[name] === true;
+  return {
+    hideHeaderLine: on("hideHeaderLine"),
+    hideRowLines: on("hideRowLines"),
+    showColumnLines: on("showColumnLines"),
+    showOutline: on("showOutline"),
+  };
+}
+
+const DIRECTIONS = ["horizontal", "vertical"] as const;
+
+/** One stored edge, or null when its direction is one this version does not know (the lexicon's knownValues). */
+function readEdge(value: Obj): TableEdge | null {
+  if (!oneOf(DIRECTIONS, value.direction)) return null;
+  const { line, cell } = value;
+  if (!Number.isInteger(line) || !Number.isInteger(cell)) return null;
+  return { direction: value.direction, line: line as number, cell: cell as number, hide: value.hide === true };
+}
+
+/** A Text card's single cell sides (tableStyle.tables), each look's fingerprints and the edges this version knows. */
+function tableSidesOf(style: unknown): TableSides[] {
+  if (!isObject(style) || !Array.isArray(style.tables)) return [];
+  return style.tables.filter(isObject).map((table) => ({
+    lines: Array.isArray(table.lines) ? table.lines.map(text) : [],
+    edges: Array.isArray(table.edges) ? table.edges.filter(isObject).flatMap((edge) => readEdge(edge) ?? []) : [],
+  }));
+}
+
 function readContent(content: Obj): ShownCardContent | null {
   const kind = KIND_OF_BLOCK.get(text(content.$type));
   if (!oneOf(KINDS, kind)) return null;
   const items = Array.isArray(content.items) ? content.items.filter(isObject) : [];
   const layout = (fallback: CardLayout) => (oneOf(LAYOUTS, content.layout) ? content.layout : fallback);
   switch (kind) {
-    case "readme":
-      return { kind, text: text(content.text) };
+    case "readme": {
+      const tableLines = tableLinesOf(content.tableStyle);
+      const tableSides = tableSidesOf(content.tableStyle);
+      return {
+        kind,
+        text: text(content.text),
+        ...(tableLines === null ? {} : { tableLines }),
+        ...(tableSides.length === 0 ? {} : { tableSides }),
+      };
+    }
     case "links":
       return {
         kind,

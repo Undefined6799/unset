@@ -13,7 +13,7 @@
 // or AI search, whatever the Search and AI choices say. The session is read when a cookie is sent (policy.ts), and a
 // page rendered for a member is private and never stored (hooks.server.ts), so a visitor's copy is never theirs.
 import { error, redirect, type ServerLoad } from "@sveltejs/kit";
-import { cardViews, contactAction, websiteLink } from "@unset/apps-web/lib/profile/view.ts";
+import { cardViews, contactAction, shownCards, websiteLink } from "@unset/apps-web/lib/profile/view.ts";
 import { canonicalActorPath, type Did, parseActor, parseDid, parseHandle } from "@unset/domains-identity";
 import {
   CARDS_MAX,
@@ -26,6 +26,7 @@ import {
   type Viewer,
 } from "@unset/domains-profile";
 import { services } from "../../lib/server/compose.ts";
+import { CODE_COLOUR_LIMITS } from "../../lib/server/limits.ts";
 import { config } from "../../lib/server/runtime.ts";
 import { accountLetter, type ShellData } from "../../lib/shell.ts";
 
@@ -76,7 +77,18 @@ export const load: ServerLoad = async ({ params, locals, url, setHeaders }) => {
     listed ? { "cache-control": PROFILE_CACHE } : { "cache-control": PROFILE_CACHE, "x-robots-tag": "noindex" },
   );
   const owner = parseRepoDid(found.did);
-  const cards = owner === null ? [] : cardViews(pageCards(owner, found.page, found.sections).slice(0, CARDS_MAX));
+  // What each card shows and no more (rule SE-3): the record's own fields are for the owner's editors, and this load's
+  // whole result is sent to the viewer, at the page's data address too (book P1.22h).
+  const cards =
+    owner === null
+      ? []
+      : shownCards(
+          await cardViews(
+            pageCards(owner, found.page, found.sections).slice(0, CARDS_MAX),
+            services().textReads.forPage(locals.deadlineAt),
+            CODE_COLOUR_LIMITS,
+          ),
+        );
   return {
     shell: listed ? LISTED_SHELL : SHELL,
     // What search results and link previews show: only what the page itself shows, or the member's own overrides. A

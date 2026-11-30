@@ -3,11 +3,25 @@
 // a 303 to the member's /<DID>) was matched to /[did] with did "me" and showed not found, and its error page offered
 // Sign in to a member signed in (2026-11-18).
 import { expect, test } from "@playwright/test";
+import {
+  ACTIONS_MENU,
+  accountButton,
+  accountMenu,
+  actionsRow,
+  BELL_PANEL,
+  CREATE_MENU,
+  MESSAGES_PANEL,
+  menuButton,
+  openAccountMenu,
+  openMenu,
+  stockMenu,
+  stockPanel,
+} from "./navbar.ts";
 import { addPageCookies, openPage, watch } from "./observe.ts";
 import { ACCOUNT, type PageFixture, TEST_ORIGIN } from "./pages.ts";
 import { phone } from "./phone.ts";
 
-const HOME_SIGNED_IN: PageFixture = { path: "/", route: "/", group: "public", expectJs: false, member: "account" };
+const HOME_SIGNED_IN: PageFixture = { path: "/", route: "/", group: "public", expectJs: true, member: "account" };
 const SETTINGS: PageFixture = {
   path: "/settings/profile",
   route: "/settings/profile",
@@ -36,21 +50,19 @@ test("continue_after_a_confirmed_email_reaches_the_member_page", async ({ page }
 test("the_account_menu_profile_link_reaches_the_member_page_and_closes", async ({ page }) => {
   expect((await openPage(page, SETTINGS))?.status()).toBe(200);
   await page.waitForLoadState("networkidle");
-  await page.locator('header button[popovertarget="account-menu"]').click();
-  await page.locator("#account-menu").getByRole("link", { name: "Your profile" }).click();
+  await (await openAccountMenu(page)).getByRole("menuitem", { name: "Your profile" }).click();
   await expect(page).toHaveURL(`${TEST_ORIGIN}/${ACCOUNT.did}`);
-  await expect(page.locator("#account-menu")).toBeHidden();
+  await expect(accountMenu(page)).toHaveCount(0);
 });
 
 test("the_create_menu_closes_after_a_client_navigation", async ({ page }) => {
   expect((await openPage(page, SETTINGS))?.status()).toBe(200);
   await page.waitForLoadState("networkidle");
-  await page.locator('header button[popovertarget="create-menu"]').click();
-  await page.locator("#create-menu").getByRole("link", { name: "Add a profile card" }).click();
+  await (await openMenu(page, CREATE_MENU)).getByRole("menuitem", { name: "Add a profile card" }).click();
   // Codex review of f14b5ab: the item lands on the Add card picker in place (`?add`), which exists with or without
   // script; the old `#add-card` fragment named no element.
   await expect(page).toHaveURL(`${TEST_ORIGIN}/${ACCOUNT.did}?add#card-editor`);
-  await expect(page.locator("#create-menu")).toBeHidden();
+  await expect(stockMenu(page, CREATE_MENU)).toHaveCount(0);
   await expect(page.locator("#card-editor")).toBeInViewport();
 });
 
@@ -59,7 +71,7 @@ test("a_legal_page_shows_the_member_signed_in", async ({ page }) => {
   expect((await openPage(page, SETTINGS))?.status()).toBe(200);
   await page.locator("footer").getByRole("link", { name: "Terms" }).click();
   await expect(page).toHaveURL(`${TEST_ORIGIN}/legal/terms`);
-  await expect(page.locator('header button[popovertarget="account-menu"]')).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toHaveCount(0);
 });
 
@@ -72,28 +84,29 @@ test.describe("phone", () => {
     const account: PageFixture = { ...SETTINGS, path: "/settings/account", route: "/settings/account" };
     expect((await openPage(page, account))?.status()).toBe(200);
     await page.waitForLoadState("networkidle");
-    await page.locator('header button[popovertarget="account-menu"]').tap();
-    const drawer = page.locator("#account-menu");
-    await expect(drawer).toBeVisible();
-    await drawer.getByRole("link", { name: "Settings" }).tap();
+    await accountButton(page).tap();
+    const menu = accountMenu(page);
+    await expect(menu).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Settings" }).tap();
     await expect(page).toHaveURL(`${TEST_ORIGIN}/settings/profile`);
-    await expect(drawer).toBeHidden();
+    await expect(menu).toHaveCount(0);
   });
 
   // Outside audit of staging, 2026-11-19: More actions, then one of its panels, then Escape left More actions open
-  // with focus on the page, so the next Tab went behind the menu. Focus goes back to the row that opened the panel
-  // once the client runs (an app page; the public pages run no script).
-  for (const name of ["Create", "Messages", "Notifications"]) {
-    test(`escape_from_${name.toLowerCase()}_returns_focus_to_more_actions`, async ({ page }) => {
+  // with focus on the page, so the next Tab went behind the menu. With the stock controls (book P1.22m) a row closes
+  // More actions and opens its panel, and Escape gives focus back to More actions' button. Create's rows are in More
+  // actions itself (navbar-actions.spec.ts).
+  for (const which of [MESSAGES_PANEL, BELL_PANEL]) {
+    test(`escape_from_${which.title.toLowerCase()}_returns_focus_to_more_actions`, async ({ page }) => {
       expect((await openPage(page, SETTINGS))?.status()).toBe(200);
       await page.waitForLoadState("networkidle");
-      await page.locator('header button[popovertarget="actions-menu"]').click();
-      const actions = page.locator("#actions-menu");
-      const row = actions.getByRole("button", { name, exact: true });
-      await row.click();
+      const actions = await openMenu(page, ACTIONS_MENU);
+      await actionsRow(actions, which.title).click();
+      await expect(stockPanel(page, which)).toBeVisible();
+      await expect(actions).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await expect(actions).toBeVisible();
-      await expect(row).toBeFocused();
+      await expect(stockPanel(page, which)).toHaveCount(0);
+      await expect(menuButton(page, ACTIONS_MENU)).toBeFocused();
     });
   }
 });
@@ -104,19 +117,17 @@ test.describe("phone", () => {
 test("the_home_page_seen_as_a_visitor_shows_the_member_after_sign_in", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   expect((await page.goto(`${TEST_ORIGIN}/`))?.status()).toBe(200);
-  const accountMenu = page.locator('header button[popovertarget="account-menu"]');
-  await expect(accountMenu).toHaveCount(0);
+  await expect(accountButton(page)).toHaveCount(0);
   await addPageCookies(page.context(), HOME_SIGNED_IN, { kind: "cookie", theme: "dark" });
   await page.goto(`${TEST_ORIGIN}/`);
-  await expect(accountMenu).toHaveCount(1);
+  await expect(accountButton(page)).toHaveCount(1);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
 test("your_profile_from_the_home_page_reaches_the_member_page", async ({ page }) => {
   const watched = watch(page);
   expect((await openPage(page, HOME_SIGNED_IN))?.status()).toBe(200);
-  await page.locator('header button[popovertarget="account-menu"]').click();
-  await page.locator("#account-menu").getByRole("link", { name: "Your profile" }).click();
+  await (await openAccountMenu(page)).getByRole("menuitem", { name: "Your profile" }).click();
   await expect(page).toHaveURL(`${TEST_ORIGIN}/${ACCOUNT.did}`);
   expect(watched.pageErrors).toEqual([]);
 });
@@ -149,19 +160,17 @@ type DocumentLike = {
 test("the_account_menu_theme_picker_saves_in_place", async ({ page }) => {
   expect((await openPage(page, SETTINGS))?.status()).toBe(200);
   await page.waitForLoadState("networkidle");
-  await page.locator('header button[popovertarget="account-menu"]').click();
-  const drawer = page.locator("#account-menu");
-  const light = drawer.getByRole("button", { name: "Light" });
-  await expect(light).toHaveAttribute("aria-pressed", "false");
+  const menu = await openAccountMenu(page);
+  const light = menu.getByRole("menuitemradio", { name: "Light" });
+  await expect(light).toHaveAttribute("aria-checked", "false");
   const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/prefs/theme"));
   await light.click();
   await saved;
-  await expect(light).toHaveAttribute("aria-pressed", "true");
+  await expect(light).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(drawer).toBeVisible();
+  await expect(menu).toBeVisible();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.locator('header button[popovertarget="account-menu"]').click();
-  await drawer.getByRole("button", { name: "System" }).click();
+  await (await openAccountMenu(page)).getByRole("menuitemradio", { name: "System" }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
 });

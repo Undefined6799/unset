@@ -5062,6 +5062,16 @@ line, so `- one\n\n- two` is drawn as two lists, where CommonMark 0.31.2 §5.3 m
 does); the page must draw one. Ownership: apps/web/lib/profile
 (parser) → apps/web (Text card). Styles build only after this merges.
 
+As built (2026-11-23): "safe and cheap" above did not hold for text written to hurt. micromark's readme (Security,
+read at 4.0.3) says a small text can crash it; measured at the text block's 20,000 characters, `_*` repeated takes
+about 5 s and `+ ` repeated about 10 s before the stack runs out, and a normal card costs 1 to 4 ms for each 1,000
+characters, where the old reader took about 0.1 ms. So a page load reads each card under a deadline
+(`interfaces/web/src/lib/server/text-reader.ts`, limits.ts `TEXT_READ_LIMITS`: 150 ms a card, 300 ms a page) and shows
+a stopped card as plain escaped text; the process keeps each read's result ten minutes, so a text is parsed once in
+that time and a stalling one costs its 150 ms once, not on every load. Strikethrough, task items and bare addresses ride on the page's parse (they
+change no top-level block); the count itself is `topBlocks`, table-only as decided. The dialog's Preview loads the
+reader when it opens, so the owner's page carries no parser at first load either.
+
 ### P1.21z — Make the Text editor's buttons toggle and show state (added step, 2026-11-20)
 
 **Tags:** trusted · **Depends on:** P1.21u · **Plan:** §5.1
@@ -5352,6 +5362,384 @@ request's deadline, until it has the new choice; then it says "Privacy saved." I
 and says the public page is catching up. Reads only, outside any transaction. A visitor's own cached copy may still
 live up to the page's max-age of 60 s (book P3.12, unchanged). Closing the gap fully would need the choice in an
 app-owned table that the public page also reads (rule DA-1), a data-model change left for Alex.
+
+### P1.22d — Record that our own script may run on every page (added step, 2026-11-23)
+
+**Tags:** — · **Depends on:** — · **Plan:** §5.4, §6.1
+
+Docs only. Alex decided on 2026-11-23 (03:48Z and 03:49Z) that script is for whoever has it and must hold nothing
+back, public pages included, and that a page without script stays as a decent fallback. Proposed ADR 0114 records
+it: our own script may run on any page under the app group's policy, unchanged; member content stays data; the
+no-script page is the floor, not the ceiling. No code, header or test changes here. The record loosens a security
+control (ADR 0054 decision 4 kept the public group free of script), so its PR merges on Alex's typed line. Nothing
+below starts before that line. The letter is the next free id; the step is about the web shell, not base styles.
+
+Accepted: Alex's line "Merge 1962 at d7c6cd6 and 1994 at 18d5a0a", 2026-11-23 13:00Z, in the project chat; merged
+as 810d3dbb (#1994). The steps below may start.
+
+### P1.22e — Run the client on the public profile under the app's script policy (added step, 2026-11-23)
+
+**Tags:** [SEC], trusted · **Depends on:** P1.22d (ADR 0114 accepted), P1.22h · **Plan:** §5.4, §6.1, §8 Phase 3
+
+`interfaces/web/src/lib/server/csp.ts`, `hooks.server.ts`, `routes/@[actor]`. The first page ADR 0114 switches on is
+the one it is about: `/@handle`, where another member's text is shown. The page sets `csr = true`, and the hook sends
+it the app group's policy (SvelteKit's own header, narrowed to our paths as today) in place of the public group's
+fixed one; every other public page, every refusal and the error page keep the header they have (ADR 0114 point 3).
+How the hook knows a page runs the client is this step's design: one fact per route, beside its policy, never read
+from the request. The page keeps its cache rules and varies on no preference cookie. No new control, no feature:
+with script the page looks as it does now. The owner's "View as public" copy follows the page.
+
+As built: the fact is `client: true` in the route's `policy.ts`, beside `csr = true` in its `+page.ts`;
+`gate.test.ts` `only_the_named_public_pages_run_the_client` names every route that has it and fails when the two
+disagree. The route stays in the `public` group, so its cache rules, the system theme and the bell as a link are
+untouched. The hook keeps SvelteKit's header only on that route's 200 page. Its 404 runs no script and keeps the
+fixed header: for a failed load kit takes `csr` from the layouts alone (kit 3.2.0
+`src/runtime/server/page/index.js:276-291`), so the one 404 stays identical whoever asks (rule SE-2). The route's
+refusals, its redirect and its data address keep the fixed header too. The browser tests are in
+`public-profile-script.spec.ts`; `csp.spec.ts` and `a11y.spec.ts` take the page from `pages.ts`.
+
+Tests, each changed for this page only and written first: `public-profile.test.ts` (the header is the app policy
+pinned by value, no `'unsafe-inline'`, no eval; a visitor's and a member's copy), `headers.spec.ts`, `pages.ts`
+(`expectJs`), `csp.spec.ts` (no violation with script on), `lighthouserc.json` (this address moves from script
+size 0 to the app pages' 120 KiB warning). New: in a browser with script on, a profile whose name, headline, card
+titles and text hold `</script><script>`, an `onerror` attribute and a `javascript:` link as text runs nothing,
+reports no CSP violation and shows the words; the same page with script off and with its script files refused
+still reads whole (`nojs.spec.ts` keeps it). `csp.test.ts` `zero_script_groups_pinned` still pins the other groups.
+
+What the browser is sent (rule SE-3), also new and written first. With the client on, the whole result of the page
+load and of the root layout load goes into the start-up script, drawn or not. For a visitor, a signed-in member,
+the owner and the limited page (ADR 0078), the test reads the serialised data out of the HTML and out of
+`/@handle/__data.json` and holds that every value in it is one the page shows that viewer: no field of a hidden
+card, no draft, nothing of the member's that the limited page leaves out, and for a signed-in viewer only their own
+shell data (account, bell). A load field the page does not draw is removed from the load, not hidden in the markup.
+The profile load calls no `fetch`, so SvelteKit inlines no fetched response (`data-sveltekit-fetched`); the test
+fails if one appears. P1.22h's data-address tests are re-run with the client on: the "data address" blocks of
+`public-profile.test.ts`, `public-pages.test.ts` and `search-and-ai.test.ts` in `tests/integration/web/public/`,
+read back with `tests/integration/web/data-address.ts`.
+
+Docs in the same PR: the plan's §5.4 ("Zero JavaScript", the group's CSP line, the first Q5 reason), §6.1 (the
+`/@handle` budget row) and §8 (Phase 3 exit) say what ADR 0114 decided; the ASVS V3.4.3 row;
+`features/profile-and-cards.md`; the notes `area/web` and `area/profile`; and the fallback rule (ADR 0114 points 5
+and 6) in `features/core-shell.md` and as one line under UI in `CLAUDE.md`.
+
+**Threats.** The boundary is a member's content in another person's browser. A rendering bug that lets member text
+through as markup: before, nothing could run; now `script-src` (our `/_app/` files and the start-up script's hash)
+and Trusted Types are what stop it, and the new browser test holds both with hostile text. Member text inside the
+start-up script: SvelteKit encodes it with `devalue.uneval`, which writes `<` as an escape (kit 3.2.0
+`data_serializer.js:99`, devalue 5.9.4 `utils.js:5`); the hostile-text test covers the route parameter and every
+field the page loads. A load field that was returned but never drawn: once the client runs it is in every
+visitor's browser and at `__data.json`, so the load returns explicit view types only and the data test above holds
+each viewer's copy to what their page shows. The data address answering differently from the page (a hidden
+profile found, a member's copy stored by a shared cache, a page kept out of search engines indexed through its
+data): P1.22h's tests, re-run here. A script on the page acting for a signed-in visitor: only our own files can
+run, the session cookie stays `HttpOnly`, and the page still writes nothing. A page switched on by mistake: the
+header is pinned per route, and a route that runs the client without saying so fails a test.
+
+### P1.22h — Test what a public page's data address answers (added step, 2026-11-23)
+
+**Tags:** — · **Depends on:** — · **Plan:** §5.4
+
+Tests only, and independent of ADR 0114: it can be built now. SvelteKit answers `<page>/__data.json` for every page
+route with the result of its loads, whatever `csr` says (kit 3.2.0 `src/runtime/server/respond.js:648`,
+`data/index.js`), so `/@handle/__data.json`, `/__data.json` and `/legal/<document>/__data.json` are answered today
+and no test names them. In `tests/integration/web/public/`, against the built server, hold for each that the data
+address gives the page's own answers: the same result for a missing, hidden, erased or unknown profile (rule SE-2)
+and the limited page's data for a viewer the member's choice leaves out; `cache-control` `public, max-age=60` only
+on a visitor's copy, a member's copy private and never stored, `Vary: Cookie` as the page; the page's
+`x-robots-tag`; the route's own policy, limits and deadline at the gate; and that the data holds nothing the page
+does not show that viewer (rule SE-3). A failing case is a bug on main: fix it in this step's PR if it is a
+header or a field to drop, and stop for Alex if it shows anything a viewer should not have seen. The letter is the
+next free id; the step comes before P1.22e in build order.
+
+### P1.22f — Check that visitors who share an address fit the edge's file allowance (added step, 2026-11-23)
+
+**Tags:** — · **Depends on:** P1.22e · **Plan:** §6.1
+
+Tests and a measurement, before P1.22e reaches staging. A cold page that runs the client asks for about 30 build
+files; the dev app edge counts them in `app_files`, 120 per 10 seconds per address (ADR 0069), sized for two members
+behind one address. A shared link can bring more visitors than that from one address at once. Measure a cold and a
+warm `/@handle` through the edge's own zones, as P1.20u did, and add the case to the edge limit tests
+(`tests/integration/deployment/edge/`): how many visitors behind one address open a cold profile in the same 10
+seconds, and that one refused file leaves the server's page readable. If the allowance should change, stop: a limit
+change is its own decision with Alex's line (ADR 0059). No limit changes in this step.
+
+Changed 2026-11-23 (ADR 0116, P1.22i): P1.22e merged as 60228f5 and is not on staging; this step still comes before
+it, and before P1.22k, P1.22g and P1.22l, reach staging. Every page will run the client, so measure three cold
+pages, not one: `/@handle`, home, and an address no route matches (the error page). Add to the edge tests that a
+refusal page asks for no build file, so a visitor who is refused does not spend more of the allowance by reading
+the refusal.
+
+### P1.22g — Open the bell's panel on every page that runs the client (added step, 2026-11-23)
+
+**Tags:** [SEC], trusted · **Depends on:** P1.22k · **Plan:** §5.4, §6.1
+
+Changed 2026-11-23 (ADR 0116, P1.22i): the step now depends on P1.22k, takes in `/request-invite`, and switches
+pages on by removing a line. Home, the legal pages and `/request-invite` drop the `csr = false` P1.22j gave them, so
+they follow the root layout and run the client; each moves its row in the every-answer test (P1.22j), its header
+tests and its Lighthouse line (script size 0 to the app pages' 120 KiB warning), written first. On every page that
+runs the client, the error page included, the bell opens its panel, marks what it showed as seen and shows times
+in the device's zone (ADR 0085 point 3), as it does in the app today; in a browser without script it stays the link
+to `/notifications` (ADR 0108 point 3, now the fallback, ADR 0114). `notifications.test.ts` and `nojs.spec.ts` hold
+both. `/login`, `/join` and the welcome pages follow in P1.22l; the gate's refusal pages stay without script (ADR
+0116 point 4). The plan's §5.4 and §6.1 rows for these pages change here.
+
+Built 2026-11-24, where the code differs from the words above. (1) The three pages say `csr = true` in their own
+`+page.ts` instead of dropping the line: P1.22j's test holds every page with something to draw to its own line.
+(2) The server never draws the bell's panel, on an app page either: it draws the link everywhere, and the client
+draws the panel once it has started (ADR 0116 point 9). So an app page with script off now has the link too; before,
+its native panel opened and could mark nothing. (3) The error page of a route that says `client: false` is sent the
+count alone, so its bell stays the link: the root load runs before the page's load fails and cannot know. After
+P1.22l that is three routes nobody reads. (4) `/request-invite` never gave a form's values back: a refused post
+answers with a catalog code in `?error=`, so `?sent`, read as a flag, is the one thing of the query its load returns.
+
+**Threats.** The boundary is text a visitor or a link supplies, written into the start-up script the server
+hashes. `/request-invite` reads `?sent` and, after a refused post, gives the form's own values back; home and the
+legal pages read the `?error=` code. Each is held to a parsed shape before a load or an action returns it (rule
+DM-1), and a browser test with hostile values in every one runs nothing, reports no violation and shows the words.
+What a load returns is what the page draws for that viewer (rule SE-3): the data test of P1.22e, on these pages.
+
+What the shell sends a signed-in member (rule SE-3; asked by the review of P1.22h). On a page whose bell is only a
+link, the root layout's data still carries the member's own latest bell entries (`id`, `reason`, `sentAt`) and a
+`signInHref`, and the page draws neither. They are the member's own, in a private copy that is never stored, so
+nothing leaks; it is short of SE-3 all the same. P1.22h pins both by name in `public-profile.test.ts`
+(`BELL_ENTRY_FIELDS`, and `signInHref` as the one undrawn value). This step ends it: where the bell opens its panel
+the entries are drawn; where it stays a link the shell's view type holds the count and no entries; `signInHref`
+goes only to a visitor. The pins move with it, written first. (`signInHref` leaves the server's data altogether in
+P1.22k, ADR 0116 point 6; what is left for this step is the bell's entries.)
+
+### P1.22i — Record that every page runs our script, the error page included (added step, 2026-11-23)
+
+**Tags:** — · **Depends on:** P1.22d · **Plan:** §5.4, §6.1
+
+Docs only. Alex decided on 2026-11-23 (20:52Z) that script runs wherever the navbar shows, the error page
+included, that a browser without script gets a decent fallback and only then the plain link, and that the navbar
+uses Bits UI. The error page takes `csr` from the root layout alone (kit 3.2.0
+`src/runtime/server/page/respond_with_error.js:44-46`, `page/index.js:272-291`), so this turns the app's default
+round: script unless a page says no. Proposed ADR 0116 records it and supersedes ADR 0114 point 3. It keeps the one
+script policy unchanged, names what stays without script (the gate's refusal page, SvelteKit's last-resort page
+and three routes nobody reads), keeps the one 404 (rule SE-2), keeps request text out of the error page's start-up
+script, and replaces the fail-closed default with a test over every answer. No code, header or test changes here.
+The record loosens a security default, so its PR merges on Alex's typed line. P1.22j may be built before that line
+(it changes no behaviour); P1.22k and the steps after it wait for it. That line is also his line for P1.22k, P1.22g
+and P1.22l (Alex, 21:23Z: "One line for all"; ADR 0116 point 10): each merges on the reviewer's SAFE at its exact
+head with the checks green. The line covers only the loosenings point 10 lists, (a) to (e). Anything else that
+loosens a security control, or could (another load result, a new value read from the request, a directive, a limit,
+a cookie rule, a refusal page, a dependency), goes to its own pull request or waits for its own line; in doubt it is
+outside. P1.22j, P1.22f and P1.22m are not covered.
+
+### P1.22j — Name every page's script setting and pin every answer's header (added step, 2026-11-23)
+
+**Tags:** trusted · **Depends on:** P1.22e · **Plan:** §5.4
+
+A refactor and tests; no page, header or byte a browser gets changes. Two commits.
+
+1. Every page that runs no client today says so itself: `export const csr = false;` in the `+page.ts` of home,
+   `/request-invite`, `/login`, `/login/continue`, `/join`, `/welcome`, `/welcome/blocked`, `/prefs/theme` and
+   `/privacy-notice/seen` (the legal page has it). The root layout still says false. After this, turning the root
+   round changes the error page and nothing else.
+2. The every-answer test, in `tests/integration/web/` against the built server, beside `gate.test.ts`. One table
+   names every route id in the route table (`lib/server/route-table.ts` `ROUTES`) with what its answers carry. The
+   test asks, as a visitor and as a member: each page, each page's `__data.json`, an address no route matches, a
+   failed load (`/@` a handle that does not exist), each of the gate's refusals (405, 413, 415, 429, the deadline's
+   503, a route with no policy), a redirect, each endpoint, a build file and a font. For each answer it holds:
+   - the `content-security-policy` is, by value, one of the pinned ones: the app policy (the start-up hash replaced
+     by a placeholder, as `gate.test.ts` does), the public group's fixed one, or the static one;
+   - the app policy is on HTML documents only, and a document has SvelteKit's start-up script exactly when its
+     header is the app policy with a hash, which is the hash of that script;
+   - `script-src` holds no `'unsafe-inline'`, no eval source, no `'self'` and no host but our origin's `/_app/`;
+     the body holds no `<script src>` and no `modulepreload` outside `/_app/`, and one inline script at most.
+   A route id missing from the table fails, a table row with no route fails, and a layout other than the root that
+   sets `csr` fails. `only_the_named_public_pages_run_the_client` stays as it is until P1.22k.
+
+The table is the list a reviewer reads to see which answers may run script. Written against today's answers, it
+passes on main; P1.22k, P1.22g and P1.22l each move rows in it, first.
+
+### P1.22k — Turn the default round: the error page runs the client (added step, 2026-11-23)
+
+**Tags:** [SEC], trusted · **Depends on:** P1.22i (ADR 0116 accepted), P1.22j · **Plan:** §5.4
+
+`interfaces/web/src/routes/+layout.ts`, `+layout.server.ts`, `hooks.server.ts`, `lib/server/policy.ts`. The root
+layout says `csr = true`. Because P1.22j made every other page say false itself, the only documents that change
+are error pages: an address no route matches, and a failed load on any route.
+
+The hook follows ADR 0116 point 3: SvelteKit's own header, narrowed, goes out on an HTML document SvelteKit drew
+with its client, and the fixed one on everything else. How the hook knows is this step's design, within two rules:
+it reads only what the server itself did (the route's policy for a page; for an error page, that SvelteKit drew
+one), never the request; and the every-answer test holds header and document to each other in both directions. That
+SvelteKit sent a header cannot be the signal: it sends its own on every page it draws, whatever `csr` says (kit
+3.2.0 `page/render.js:577-579`). The `client` field of `policy.ts` and `only_the_named_public_pages_run_the_client`
+turn round with the default: the test now names the pages that do not run the client, each with its reason, and
+`scripts/docs/endpoints.ts` follows the field.
+
+The error page's data (ADR 0116 point 6). The Sign in link's return path and the theme form's return path leave
+the root layout's server data and are worked out where they are drawn, from the page's own address (the universal
+load has `url`; what it returns is not written into the page). P1.22h's pin of `signInHref` as the one undrawn
+value goes with it.
+
+Tests, written first and shown failing:
+- the every-answer table: the error rows move from the fixed header to the app policy; nothing else moves;
+- the one 404 (rule SE-2), in `tests/integration/web/public/`: for a missing, a hidden, an erased and an
+  unknown profile, asked by a visitor and by a member, the status, every header (the policy with its hash
+  among them) and the body are equal once the handle typed is replaced by a placeholder; the same on the data
+  address (P1.22h's tests, re-run); and in a browser with script on, a click from a page that runs the client to
+  each of the four draws the same error page and makes the same requests;
+- request text (point 6): two different unmatched addresses of one depth give a visitor the same start-up script,
+  byte for byte, and so do a failed load on `/@` a hostile handle and on `/@` a missing one of the same depth (kit
+  writes the route's parameters into the script only with `router.resolution: "server"` or an embedded build,
+  `page/render.js:476-486`; we use neither, and this case fails if that changes); a member's differs from the
+  visitor's only by their own shell data;
+- hostile addresses, in a browser with script on: paths and queries holding `</script><script>`, `<!--`, a quote,
+  U+2028 and a `javascript:` return path run nothing, report no violation and show the error page;
+- the fallback: the error page read with script off, with its script files refused, and with the client failing
+  at start (`nojs.spec.ts` keeps it); an `internal.error` page still shows its request id;
+- the gate's refusal page and SvelteKit's `error.html` still carry no script, and neither do the own pages of the
+  three routes nobody reads; a load that fails on one of those three draws the shared error page, with script.
+
+Docs in the same PR: `features/core-shell.md` ("The three shells": the default), the `area/web` note, the ASVS
+V3.4.3 row, the plan's §5.4 words on the error page, and the Script line under UI in `CLAUDE.md` (it is at its 120
+line cap: change the line, add none).
+
+**Threats.** The boundary is a link: anyone can send anyone an address on unset.sh that does not exist, and the
+page behind it now runs our client. Request text inside the script the server hashes: the policy cannot catch a
+fault there, so none is written (the same-bytes test), and the hostile-address test holds the browser's side. A
+profile's state shown by its error page: the four cases are held equal on the page, on the data address and by a
+click. A member's session used by a script on the error page: only our own files run, the cookie stays `HttpOnly`,
+and the error page writes nothing. A page switched on by accident with the default: every page says its own
+setting (P1.22j) and the every-answer table names each route, so a page nobody named fails. The error page
+failing with its script: it is drawn whole by the server and the fallback tests read it three ways.
+
+### P1.22l — Run the client on the sign-in, join and welcome pages (added step, 2026-11-23)
+
+**Tags:** [SEC], trusted · **Depends on:** P1.22k · **Plan:** §5.4
+
+`/login`, `/join`, `/welcome` and `/welcome/blocked` drop their `csr = false`. After this the named list of pages
+without the client is the three routes nobody reads (`/login/continue`, `/prefs/theme`, `/privacy-notice/seen`),
+each with its reason, and ADR 0116 point 4 holds as written. Rows in the every-answer test, header tests and
+`nojs.spec.ts` cases move first, as in P1.22g.
+
+**Threats.** These pages start a sign-in or take an invite. `/login` reads `next` and `handle`; `/join` reads the
+invite code. A load returns a value only after it is parsed to its shape, returns nothing the page does not draw,
+and returns no value that authorises anything: the OAuth state, nonce and PKCE verifier stay on the server, and
+the test reads each page's start-up script and data address for them. Hostile text in each query value runs
+nothing. `/login/continue` keeps no script, so the hop to the sign-in server never waits for a file.
+
+**Built 2026-11-24, where the code differs from the words above.** (1) `/login`, `/join` and `/welcome/blocked` say
+`csr = true` in their own `+page.ts`, as P1.22j's test asks of every page with something to draw. (2) `/welcome`
+only ever redirects, so it loses its `+page.ts` and its empty `+page.svelte` and says nothing, as `/profile` does:
+the same test wants a page that says true to be seen running the client, and nothing of `/welcome` is ever drawn.
+(3) `/login` no longer reads `handle` (the form has posted one button since P2.05r); of the request its load
+returns `next` and Close's address from the Referer, each a `safeReturnPath` or nothing, and both are in the
+start-up script in that shape. (4) The hop is settled: an `app` page without the client is sent the public group's
+fixed policy (styles and fonts, no `script-src`) in place of SvelteKit's policy without a hash, so no document
+without the client names a script source at all. That tightens the hook and needs no line.
+
+### P1.22m — Move the navbar's controls to the stock components (added step, 2026-11-23)
+
+**Tags:** — · **Depends on:** P1.22g · **Plan:** §5.4
+
+ADR 0116 points 8 and 9. With script, the navbar's menu, Create panel, account menu and bell panel are the stock
+shadcn-svelte components over Bits UI (pinned 2.20.6), for their keyboard handling, focus return and ARIA roles,
+in place of our native popovers. The server still draws each control so that it works with a full page: a plain
+link or the native control. Once the client is ready it takes over; until then a press does the plain thing and is
+never lost. Before building, list for Alex what the library already offers for each control and what, if
+anything, would still be ours. `inventory.json` lists what is added; `a11y.spec.ts`, `csp.spec.ts` (no violation
+with each control open) and `nojs.spec.ts` hold both versions, and a keyboard test walks each control. Refined
+when it is next: split by control if the change passes about 400 lines.
+
+**Refined 2026-11-24, when it was next.** What the library offers was listed for Alex first (the doc "Navbar
+controls: what the library gives us", 2026-11-23, from the bits-ui 2.20.6 source and the shadcn-svelte 1.8.1
+registry). The step is split by control, one PR each, all titled P1.22m:
+
+1. the account menu, on the stock Dropdown Menu (already copied in);
+2. Create and the menu button's panel, on the same Dropdown Menu;
+3. the stock Popover copied in, then the bell, Messages and the phone's Search;
+4. More actions on a phone.
+
+Three rules hold for every part, found while building the first:
+
+- **The stock control is loaded after the client starts**, by a dynamic import in the root layout, and is never part
+  of a page's first load. Imported with the layout, the library's menu code added 36.6 KiB gzip to every page (home
+  went from 91.8 to 128.4 KiB, `scripts/budgets/app-js.ts`); loaded after, home is 92.5 KiB. Until the file is in,
+  and when it does not arrive, the native control stays and works.
+- **A press the native control took is carried over.** A native panel found open is open as the stock one after the
+  swap, and focus found on its button or inside it is on the stock button after.
+- **The row the pointer or the keys are on is drawn with the muted colour.** The library marks it with the accent
+  colour, which in our theme is the menu's own surface (`shared/ui/theme.css`), so its own mark does not show. The
+  profile's card menu has the same fault today and is not touched here.
+
+**Built 2026-11-24: part 1, the account menu.** `apps/web/lib/components/shell/account-menu.svelte` is the stock
+Dropdown Menu: the member's two links are link rows, the theme choices are radio rows that keep the menu open, and
+Sign out is a submit button of a sign-out form the layout holds. A theme row presses its button in the native
+picker's form, which the layout keeps undrawn, so one save path serves both menus. Where it differs from the list
+sent to Alex: the current theme is marked with a tick (our copy of the radio row draws our `done` icon), and the
+menu has no title row or close button. `tests/e2e/navbar-account.spec.ts` walks it by keyboard, holds the
+hand-over, the policy with the menu open, axe in both themes and the phone's sizes; `tests/e2e/navbar.ts` finds the
+control by name, which both versions carry. `nojs.spec.ts` and `cards-nojs.spec.ts` hold the native menu, unchanged.
+
+**Built 2026-11-24: part 2, the three-line menu and the Create menu.** Both are
+`apps/web/lib/components/shell/header-menu.svelte`: the rows whose feature is coming are disabled menu items, each
+named in one string ("Saved, coming soon"), and the rows that run today are links (Create's "Add a profile card").
+The layout now loads the stock controls as one file, `shell/index.ts`, on every page with the core header, for a
+visitor too, and one hand-over walks the menus that have a stock version. Two things the part found:
+
+- **The layout closed every open native panel when the client started.** The `afterNavigate` that closes panels
+  after a client navigation also runs when the layout mounts (kit 3.2.0 `src/runtime/client/client.js`,
+  `afterNavigate`, type `enter`), so a menu opened early was gone before it could be carried over. It now skips the
+  start. Part 1's account menu escaped this only because it had left that list; it is back on it, so a client
+  navigation before the swap closes the native account menu as it closes the others.
+- **The native Create panel stays until part 4.** On a phone Create is a row of More actions, still native, and that
+  row opens the native panel. So the stock Create menu has no fixed id, and the hand-over leaves the Create panel
+  alone while More actions is open. Part 4 removes the native panel.
+
+`tests/e2e/navbar-menus.spec.ts` holds both menus as part 1's spec holds the account menu, a visitor on the home
+page included.
+
+**Built 2026-11-24: part 3, Messages, the bell's panel and Search on a phone.** The stock Popover is copied in
+(`apps/web/lib/components/ui/popover`, six files from the 1.8.1 registry, listed in `inventory.json`; no new
+package). The three panels are `apps/web/lib/components/shell/header-panel.svelte`: the Popover as a dialog named by
+its title, with the native panel's title row and Close button, holding what the layout passes. The library sets no
+role on a popover's content, so the file sets `role="dialog"` and `aria-labelledby`. What the part settled:
+
+- **The bell has two states in the header, not three.** It is the server's link until the stock panel is ready, then
+  the panel's button. P1.22g's native popover button for it is gone from the header; if the stock file never
+  arrives the bell stays the link. Focus on the link is on the button after the swap, which P1.22g left for here.
+- **A control found open is opened after focus is on its new button.** Mounted already open, the Popover gave focus
+  back, on closing, to the native button, which was gone (bits-ui focus-scope remembers where focus was when the
+  panel opened). The hand-over now focuses the new button, then opens; the menus take the same path.
+- **The seen form is one**, outside the panels, so the stock panel and the native one post the same mark.
+- **Three native panels stay until part 4:** Create, Messages and Notifications, for More actions' rows on a phone.
+  Search is a header button on a phone and is fully the stock panel.
+
+`tests/e2e/navbar-panels.spec.ts` holds the panels; `bell-panel.spec.ts` and `notifications.spec.ts` find the bell's
+panel as the dialog.
+
+**Built 2026-11-24: part 4, More actions on a phone.** Under 640px More actions is the stock Dropdown Menu, drawn by
+`header-menu.svelte` with two additions: a heading that makes the first rows a named group, and action rows after
+them. What the part settled:
+
+- **Create's rows are in More actions itself**, as a group named Create, where the native menu has a Create row
+  that opens a second panel on top. A second menu level has no room on a phone, and one menu with the arrow keys
+  walking all of it is the plainer thing.
+- **A row for Messages and one for the bell open the same stock panels**, under More actions' button, since their
+  own buttons are not drawn at that width (`header-panel.svelte` `anchor`). The row closes the menu, which gives
+  focus back to its button; the panel opens once the menu has gone (`onOpenChangeComplete`), so closing the panel
+  gives focus back to that button. A press on the button while its panel is open opens the menu, and the layout
+  closes the panel then: the library leaves a panel open for a press on the element it is placed by.
+- **The panel is told it opened by an effect on `open`**, not by the library's `onOpenChange`, which runs only for
+  openings the library made itself. The bell's mark is posted for an opening from More actions too.
+- **No native panel is left in the document once the stock controls are in.** All of them are drawn only until
+  then. The bell's native panel is gone altogether: in the native More actions its row is the link to the page, as
+  the bell is in the header.
+- **The hand-over under 640px:** a native More actions found open is the stock one open; a native Create panel on
+  top of it is the stock More actions, which holds those rows; a native Messages panel on top of it is the stock
+  panel, with focus first on More actions' button.
+
+- **Crossing 640px closes every stock control** (one `matchMedia` listener in the layout). The header draws other
+  buttons on the other side of that line, so an open control loses the button it sits under; the library then hides
+  it but does not always close it, and a hidden open menu still keeps the pointer off the page.
+
+`tests/e2e/navbar-actions.spec.ts` holds More actions; the phone tests of `navigation`, `navbar-menus`,
+`navbar-panels` and `bell-panel` go through it.
 
 ---
 

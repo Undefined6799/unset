@@ -1,4 +1,9 @@
 import { definePolicy } from "../../lib/server/policy.ts";
 
 // The sign-in form: reads at the page limit, the POST at the sign-in limit (interfaces/http limits.ts `login`).
-export const policy = definePolicy({ group: "app", limit: "default", writeLimit: "login", maxBody: 2048 });
+export const policy = definePolicy({
+  group: "app",
+  limit: "default",
+  writeLimit: "login",
+  maxBody: 2048,
+});

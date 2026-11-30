@@ -2,6 +2,9 @@
 // fills its fields from `content`), and beside it what the card shows, built on the server: the README's blocks and
 // every address already through safeHref, so a component never decides whether a link is safe.
 
+import type { CodeColourLimits, CodeRun } from "../editor/code-colours.ts";
+import type { MathNode } from "./math.ts";
+
 export type CardLayout = "list" | "carousel" | "grid";
 /** How the avatar is cropped (sh.unset.profile avatarShape). */
 export type AvatarShape = "round" | "roundedSquare";
@@ -11,8 +14,31 @@ export type PageVisibility = "public" | "signedIn" | "ownerOnly";
 export type CardWidth = "full" | "half";
 export type LinkPreset = "bookCall" | "hire" | "subscribe" | "custom";
 
+/** A Text card's four table switches (ADR 0110 point 2), as domains/profile reads them; left out when none is on. */
+export type TableLines = {
+  readonly hideHeaderLine: boolean;
+  readonly hideRowLines: boolean;
+  readonly showColumnLines: boolean;
+  readonly showOutline: boolean;
+};
+
+/** One single cell side of a table (sh.unset.block.text#edge): shown, or hidden with `hide`. */
+export type TableEdge = {
+  readonly direction: "horizontal" | "vertical";
+  readonly line: number;
+  readonly cell: number;
+  readonly hide: boolean;
+};
+/** One table's single cell sides, named by a fingerprint of each of its lines (sh.unset.block.text#tableEdges). */
+export type TableSides = { readonly lines: readonly string[]; readonly edges: readonly TableEdge[] };
+
 export type CardContent =
-  | { readonly kind: "readme"; readonly text: string }
+  | {
+      readonly kind: "readme";
+      readonly text: string;
+      readonly tableLines?: TableLines;
+      readonly tableSides?: readonly TableSides[];
+    }
   | {
       readonly kind: "links";
       readonly title: string;
@@ -40,28 +66,50 @@ export type CardContent =
       )[];
     };
 
-/** README inline text, as apps/web/lib/readme/parse.ts reads it; `href` is a safeHref result. */
+/** README inline text, as apps/web/lib/profile/parse.ts reads it; `href` is a safeHref result. */
 export type Inline =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "code"; readonly text: string }
   | { readonly kind: "break" }
+  /** A formula drawn in the line as MathML (math.ts); `tex` is its source. */
+  | { readonly kind: "math"; readonly tex: string; readonly tree: MathNode }
   | { readonly kind: "strong"; readonly children: readonly Inline[] }
   | { readonly kind: "em"; readonly children: readonly Inline[] }
+  | { readonly kind: "del"; readonly children: readonly Inline[] }
   | { readonly kind: "link"; readonly href: string; readonly children: readonly Inline[] };
 
 export type Block =
-  | { readonly kind: "heading"; readonly level: 1 | 2 | 3; readonly children: readonly Inline[] }
+  | { readonly kind: "heading"; readonly level: 1 | 2 | 3 | 4 | 5 | 6; readonly children: readonly Inline[] }
   | { readonly kind: "paragraph"; readonly children: readonly Inline[] }
   | { readonly kind: "quote"; readonly paragraphs: readonly (readonly Inline[])[] }
   | ListBlock
+  /**
+   * Code as plain `text`, or as coloured `runs` that join back to it (lib/editor/code-colours.ts) when its language
+   * is one CodeMirror knows and the page's limits allow; never both, which would send the code twice.
+   */
   | { readonly kind: "code"; readonly text: string }
-  | { readonly kind: "rule" };
+  | { readonly kind: "code"; readonly runs: readonly CodeRun[] }
+  | { readonly kind: "rule" }
+  /** A display formula as MathML (math.ts). */
+  | { readonly kind: "math"; readonly tree: MathNode }
+  | {
+      readonly kind: "table";
+      readonly align: readonly ("left" | "center" | "right" | null)[];
+      readonly head: readonly (readonly Inline[])[];
+      readonly rows: readonly (readonly (readonly Inline[])[])[];
+      /** The card's single cell sides placed on this table (table-sides.ts), when a look names it. */
+      readonly edges?: readonly TableEdge[];
+    };
 
 export type ListBlock = {
   readonly kind: "list";
   readonly ordered: boolean;
   readonly start?: number;
-  readonly items: readonly { readonly text: readonly Inline[]; readonly lists: readonly ListBlock[] }[];
+  readonly items: readonly {
+    readonly text: readonly Inline[];
+    readonly lists: readonly ListBlock[];
+    readonly task?: "open" | "done";
+  }[];
 };
 
 /** A link, entry or button as the card shows it; a row with no safe address is left out. */
@@ -82,7 +130,7 @@ export type ShownEntry = {
 export type ShownButton = { readonly href: string; readonly label: string; readonly address?: string };
 
 export type CardShown =
-  | { readonly kind: "readme"; readonly blocks: readonly Block[] }
+  | { readonly kind: "readme"; readonly blocks: readonly Block[]; readonly tableLines?: TableLines }
   | {
       readonly kind: "links";
       readonly title: string;
@@ -102,14 +150,19 @@ export type CardShown =
       readonly buttons: readonly ShownButton[];
     };
 
-export type CardView = {
+/** A card as a page that edits nothing draws it: what it shows, never the record's fields behind it (rule SE-3). */
+export type ShownCard = {
   readonly key: string;
-  /** On the owner's page, the record CID the card was read at: what an edit of it names (ADR 0074). */
-  readonly version?: string;
   readonly width: CardWidth;
   readonly surface: CardSurface;
-  readonly content: CardContent;
   readonly shown: CardShown;
+};
+
+/** A card on the owner's page: what it shows, and `content`, the record's fields its editor fills from. */
+export type CardView = ShownCard & {
+  /** The record CID the card was read at: what an edit of it names (ADR 0074). */
+  readonly version?: string;
+  readonly content: CardContent;
 };
 
 /**
@@ -125,6 +178,8 @@ export type CardEditLimits = {
   readonly text: number;
   /** The card form's body cap in bytes (interfaces/web policy.ts): the one Save checks it before sending (ADR 0074). */
   readonly formBytes: number;
+  /** The page's code colouring limits (interfaces/web limits.ts), so the Text editor's preview colours what it will. */
+  readonly codeColours: CodeColourLimits;
 };
 
 /**
