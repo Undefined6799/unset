@@ -6,9 +6,22 @@
 // The cards added are deleted again, so the member page is as the other specs expect it.
 import { expect, type Page, test } from "@playwright/test";
 import { ERROR_MESSAGES } from "@unset/shared-errors";
-import { addCard, chooseFromMenu, deleteCard, menuButton, OWN_PAGE, postedText, writeText } from "./cards.ts";
+import {
+  addCard,
+  chooseFromMenu,
+  deleteCard,
+  expectHighlightedRowShows,
+  menuButton,
+  OWN_PAGE,
+  paceWrites,
+  postedText,
+  spendsWrites,
+  writeText,
+} from "./cards.ts";
 import { openPage } from "./observe.ts";
 import { phoneContext } from "./phone.ts";
+
+paceWrites(test);
 
 test("the_card_editor_saves_once_keeps_a_refusal_and_returns_focus", async ({ page }) => {
   expect((await openPage(page, OWN_PAGE))?.status()).toBe(200);
@@ -501,8 +514,10 @@ test("the_card_menu_works_by_keyboard", async ({ page }) => {
     await expect(menu.getByRole("menuitem")).toHaveText(["Move down", "Delete"]);
     // Enter opens the menu on its first item; the arrow keys walk the items.
     await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeFocused();
+    await expectHighlightedRowShows(page, menu);
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+    await expectHighlightedRowShows(page, menu);
     await page.keyboard.press("ArrowUp");
     await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -538,6 +553,7 @@ test("a_card_is_dragged_into_place_on_a_large_screen", async ({ browser, browser
     await expect(titles).toHaveText(["Gamma", "Alpha", "Beta"]);
     // The same cards on a touch phone do not drag; their menu reorders them with a tap.
     const context = await browser.newContext(phoneContext(browserName, { width: 390, height: 900 }));
+    spendsWrites(context);
     try {
       const phonePage = await context.newPage();
       expect((await openPage(phonePage, OWN_PAGE))?.status()).toBe(200);

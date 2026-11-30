@@ -20,6 +20,8 @@ export const CARD_TEXT = {
   /** A carousel's buttons, which scroll it by one tile. */
   previous: (title: string) => `Previous in ${title || "Entries"}`,
   next: (title: string) => `Next in ${title || "Entries"}`,
+  /** A code block's copy button, drawn only with script: it shows the copy icon, and this is its name. */
+  copyCode: "Copy code",
 } as const;
 
 /** The single Add picker (the profile-card mockup). */
@@ -76,6 +78,13 @@ export const CARD_EDIT = {
   write: "Write",
   preview: "Preview",
   previewEmpty: "Nothing to preview yet.",
+  /** The Text card's table lines (ADR 0110 point 2): one box per line, for every table in the card. */
+  tableLines: "Table lines",
+  headerLine: "Under the header",
+  rowLines: "Between rows",
+  columnLines: "Between columns",
+  outline: "Around the table",
+  previewFailed: "The preview could not load. Reload the page to see it.",
   save: "Save",
   add: "Add",
   cancel: "Cancel",
@@ -220,8 +229,10 @@ export const TEXT_IN_PLACE = {
 /** The in-place editor's side handle, block menu and floating bar (P1.21v slice 3), named as Crepe 7.23.0 names them. */
 export const TEXT_MENUS = {
   add: "Add a block below",
-  drag: "Drag to move this block",
+  drag: "Drag to move, or press to change this block",
   blocks: "Blocks",
+  /** The tabs above the block menu, one for each group. */
+  tabs: "Block groups",
   groups: { text: "Text", list: "List", advanced: "Advanced" },
   bar: "Format the selected words",
   items: {
@@ -229,15 +240,42 @@ export const TEXT_MENUS = {
     heading1: "Heading 1",
     heading2: "Heading 2",
     heading3: "Heading 3",
+    heading4: "Heading 4",
+    heading5: "Heading 5",
+    heading6: "Heading 6",
     quote: "Quote",
     divider: "Divider",
     bullets: "Bullet list",
     numbers: "Ordered list",
+    tasks: "Task list",
     codeBlock: "Code",
+    table: "Table",
+    math: "Math",
   },
-  format: { strong: "Bold", emphasis: "Italic", code: "Inline code", link: "Link" },
+  format: {
+    strong: "Bold",
+    emphasis: "Italic",
+    strike: "Strikethrough",
+    code: "Inline code",
+    math: "Inline math",
+    link: "Link",
+  },
   /** What an empty line with the caret says. */
   hint: "Type / to choose a block, Shift+Enter for a new one",
+  /** The handles above a table's column and beside its row, and their menus (target-look decision 7). */
+  table: {
+    column: "Column options",
+    row: "Row options",
+    columnActions: {
+      addLeft: "Add column left",
+      addRight: "Add column right",
+      alignLeft: "Align left",
+      alignCenter: "Align centre",
+      alignRight: "Align right",
+      delete: "Delete column",
+    },
+    rowActions: { addAbove: "Add row above", addBelow: "Add row below", delete: "Delete row" },
+  },
   link: {
     editor: "Link for the selected words",
     address: "Link address",

@@ -291,3 +291,46 @@ describe("shownCards and pageCards (the page's cards, own or public)", () => {
     expect(pageCards(OWNER, "not a record", records)).toEqual([]);
   });
 });
+
+// ADR 0110 point 2: a Text card's four table switches are read from its tableStyle; any other value reads as off.
+describe("a Text card's table lines", () => {
+  test("switches that are on are read, and a card with none on has no tableLines", () => {
+    const tableStyle = { hideHeaderLine: true, showOutline: true, hideRowLines: false };
+    expect(readCard(key(KEY), stored({ $type: ref("readme"), text: "| a |\n| - |", tableStyle }))?.content).toEqual({
+      kind: "readme",
+      text: "| a |\n| - |",
+      tableLines: { hideHeaderLine: true, hideRowLines: false, showColumnLines: false, showOutline: true },
+    });
+    const off = stored({ $type: ref("readme"), text: "a", tableStyle: { hideRowLines: false } });
+    expect(readCard(key(KEY), off)?.content).toEqual({ kind: "readme", text: "a" });
+  });
+
+  // ADR 0110 points 4-5: each look's fingerprints and edges are read; an edge of a direction this version does not
+  // know is dropped (knownValues), and the switches still read as before.
+  test("single cell sides are read into tableSides, an unknown direction dropped and hide false when left out", () => {
+    const tables = [
+      {
+        lines: ["5860afe6", "a4f3b853"],
+        edges: [
+          { direction: "vertical", line: 1, cell: 0 },
+          { direction: "diagonal", line: 0, cell: 0, hide: true },
+          { direction: "horizontal", line: 2, cell: 1, hide: true },
+        ],
+      },
+    ];
+    const value = stored({ $type: ref("readme"), text: "t", tableStyle: { tables } });
+    expect(readCard(key(KEY), value)?.content).toEqual({
+      kind: "readme",
+      text: "t",
+      tableSides: [
+        {
+          lines: ["5860afe6", "a4f3b853"],
+          edges: [
+            { direction: "vertical", line: 1, cell: 0, hide: false },
+            { direction: "horizontal", line: 2, cell: 1, hide: true },
+          ],
+        },
+      ],
+    });
+  });
+});
