@@ -856,25 +856,7 @@ function apkKeptProblems(dockerfile: string): string[] {
 }
 
 /**
- * The one OS-package upgrade a shipped stage may run, a temporary exception (Alex, 2026-11-16T00:53:59Z, "yes zlib
- * exception"): Debian fixed zlib1g CVE-2026-76844 and CVE-2026-85091 in 1:1.3.dfsg+really1.3.1-1+deb13u1, but no
- * upstream node:26-trixie-slim, postgres:18-trixie or debian:trixie-slim index ships it yet (Trivy 0.76.1 on
- * 2026-11-16), so every node and postgres image fails its HIGH scan. Only this exact line, only in a node or postgres
- * final stage before USER, and only until `expires`. The version is pinned, so apt upgrades nothing else and the
- * build fails if no configured Debian source offers it.
- */
-const ZLIB_UPGRADE = {
-  line:
-    "RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade " +
-    "zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*",
-  kinds: new Set<Kind>(["node", "postgres"]),
-  expires: "2026-11-30T00:00:00Z",
-} as const;
-const isZlibUpgrade = (text: string, kind: Kind | undefined): boolean =>
-  text === ZLIB_UPGRADE.line && kind !== undefined && ZLIB_UPGRADE.kinds.has(kind);
-
-/**
- * The second temporary upgrade, made the same way (Alex, 2026-11-23T02:10Z, "Upgrade the four packages", on the
+ * The one OS-package upgrade a shipped stage may run, a temporary exception (Alex, 2026-11-23T02:10Z, "Upgrade the four packages", on the
  * coordinator's decision card): the postgres base ships krb5 1.21.3-5+deb13u1, whose four client libraries carry 14
  * HIGH CVEs (CVE-2026-71199, CVE-2026-71200, CVE-2026-107364, CVE-2026-112315 to -112323, CVE-2026-118380 and
  * CVE-2026-119079; Trivy 0.76.1 on 2026-11-23) that Debian fixed in 1.21.3-5+deb13u2. No postgres:18-trixie index
@@ -903,7 +885,7 @@ function osPackageProblems(dockerfile: string, listed?: ListedRuns): string[] {
     const exact = (line: number, text: string) =>
       line > finalFrom &&
       line < user &&
-      (isListedRun(text, listed ?? listedRunsOf(kind)) || isZlibUpgrade(text, kind) || isKrb5Upgrade(text, kind));
+      (isListedRun(text, listed ?? listedRunsOf(kind)) || isKrb5Upgrade(text, kind));
     return shippedInstructions(all)
       .filter(({ line, text }) => !exact(line, text))
       .flatMap(({ line, text }) =>
@@ -1477,35 +1459,6 @@ describe("base images", () => {
     for (const file of nodeDockerfiles) {
       for (const image of fromImages(read(file))) expect(image, file).toBe(pinnedNode);
     }
-  });
-
-  test("zlib_upgrade_is_exempt_only_as_written_in_a_node_or_postgres_final_stage", () => {
-    const floor = "a package manager is named outside a removal command";
-    const node = `FROM ${pinnedNode} AS deps\nFROM ${pinnedNode}\n`;
-    expect(osPackageProblems(`${node}${ZLIB_UPGRADE.line}\nUSER 65532:65532`)).toEqual([]);
-    // After USER, in a stage the final stage builds on, or with any other package, version or command, it is an
-    // install again and meets the floor.
-    expect(osPackageProblems(`${node}USER 65532:65532\n${ZLIB_UPGRADE.line}`)).toContain(`line 4: ${floor}`);
-    expect(osPackageProblems(`FROM ${pinnedNode} AS base\n${ZLIB_UPGRADE.line}\nFROM base`)).toContain(
-      `line 2: ${floor}`,
-    );
-    for (const changed of [
-      ZLIB_UPGRADE.line.replace("deb13u1", "deb13u2"),
-      ZLIB_UPGRADE.line.replace("zlib1g=", "curl zlib1g="),
-      ZLIB_UPGRADE.line.replace(" --only-upgrade", ""),
-      `${ZLIB_UPGRADE.line} && apt-get install -y curl`,
-    ]) {
-      expect(osPackageProblems(`${node}${changed}`), changed).toContain(`line 3: ${floor}`);
-    }
-    expect(ZLIB_UPGRADE.kinds.has("edge")).toBe(false);
-  });
-
-  test("zlib_upgrade_exception_has_not_expired", () => {
-    // On expiry: drop the line from the Dockerfiles and this exception if the locked bases ship deb13u1, or bring Alex
-    // a new date. It fails closed, like a waiver.
-    expect(Date.now(), `ZLIB_UPGRADE expired at ${ZLIB_UPGRADE.expires}`).toBeLessThan(
-      Date.parse(ZLIB_UPGRADE.expires),
-    );
   });
 
   test("krb5_upgrade_is_exempt_only_as_written_in_a_postgres_final_stage", () => {

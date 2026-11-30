@@ -4,7 +4,7 @@
 # 0060 decision 6), so the deps stage installs the workspace as the other images do and then deletes everything in
 # node_modules but the one workspace link pds-admin imports, `@unset/shared-admin-envelope`; the runtime stage copies
 # that link, its folder and the service, nothing else. Node runs the TypeScript sources directly, so there is no build
-# stage; the runtime stage installs no OS packages but the zlib upgrade below.
+# stage; the runtime stage installs no OS packages.
 
 FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
 WORKDIR /app
@@ -27,10 +27,6 @@ COPY --from=deps /app/node_modules /app/node_modules
 COPY --from=deps /app/shared/admin-envelope /app/shared/admin-envelope
 COPY --from=deps /app/interfaces/pds-admin /app/interfaces/pds-admin
 COPY --from=deps --chown=65532:65532 --chmod=0700 /stage/ /app/
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): the
-# base ships zlib1g 1:1.3.dfsg+really1.3.1-1+b1, and Debian fixed CVE-2026-76844 and CVE-2026-85091 in deb13u1, which
-# no upstream index carries yet. Upgrade exactly that package to exactly that version while apt is still here.
-RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # The service needs node only, so every package manager the base may ship leaves the runtime, apt and dpkg included,
 # and dpkg's maintainer scripts with them, then the base's setuid and setgid files, as in node-app.Dockerfile.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \

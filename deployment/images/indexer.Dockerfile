@@ -2,8 +2,7 @@
 # stream and repos into the idx schema as the indexer role. Built like the migrate image: two stages on the locked
 # Node base (deployment/images/bases.lock.json, the same digest and GHCR mirror as the web image, P2.26b), production
 # dependencies only, then a runtime stage that copies just the workspaces the process loads and runs as 65532. Node
-# runs the TypeScript sources directly, so there is no build stage. The only OS package step is the temporary zlib
-# upgrade below, as in the other Node images.
+# runs the TypeScript sources directly, so there is no build stage. The runtime stage installs no OS packages.
 # node-app.test.ts indexer_image_copies_every_workspace_the_process_reaches fails when a workspace is missing.
 
 FROM ghcr.io/undefined6799/mirror/node@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS deps
@@ -29,10 +28,6 @@ COPY --from=deps /app/infrastructure/pds /app/infrastructure/pds
 COPY --from=deps /app/infrastructure/postgres /app/infrastructure/postgres
 COPY --from=deps /app/infrastructure/seal /app/infrastructure/seal
 COPY --from=deps /app/interfaces/indexer /app/interfaces/indexer
-# Temporary (Alex, 2026-11-16, "yes zlib exception"; ZLIB_UPGRADE in images.test.ts, expires 2026-11-30): the
-# base ships zlib1g 1:1.3.dfsg+really1.3.1-1+b1, and Debian fixed CVE-2026-76844 and CVE-2026-85091 in deb13u1, which
-# no upstream index carries yet. Upgrade exactly that package to exactly that version while apt is still here.
-RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 && rm -rf /var/lib/apt/lists/*
 # The process needs node only, so every package manager the base may ship leaves the runtime, apt and dpkg included,
 # and dpkg's maintainer scripts with them, then the base's setuid and setgid files, as in node-app.Dockerfile.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
