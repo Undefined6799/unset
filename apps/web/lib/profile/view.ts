@@ -5,7 +5,8 @@
 import { safeHref } from "@unset/shared-safe-href";
 import { type CodeColourBudget, type CodeColourLimits, codeColourBudget, colourCode } from "../editor/code-colours.ts";
 import { CARD_TEXT } from "./messages.ts";
-import { type Block as ParsedBlock, parseReadme } from "./parse.ts";
+import type { Block as ParsedBlock } from "./parse.ts";
+import { placeSides } from "./place-sides.ts";
 import type {
   Block,
   CardContent,
@@ -15,7 +16,16 @@ import type {
   CardWidth,
   ShownButton,
   ShownCard,
+  TableEdge,
 } from "./types.ts";
+
+/**
+ * Reads a Text card's Markdown into blocks. The page's server passes one that stops a slow parse and keeps what it
+ * read (interfaces/web text-reader.ts), its tables named for placing looks (place-sides.ts nameTables); parse.ts
+ * parseReadme is the parse itself, and a reader that names no table draws no look. What it gives may be shared and
+ * frozen, so nothing here changes a block: colouring builds new ones.
+ */
+export type TextReader = (text: string) => readonly ParsedBlock[];
 
 const web = (uri: string): string | null => (uri === "" ? null : safeHref(uri, ["http:", "https:"]));
 
@@ -59,21 +69,39 @@ function shownButtons(buttons: Buttons): ShownButton[] {
 
 /**
  * README blocks as a card shows them: code in colours where its language is known and the page's colouring budget
- * allows, else plain; the language itself is dropped.
+ * allows, else plain; the language itself is dropped. A table carries the edges placed on it (`edges`, from
+ * place-sides.ts) and never the lines it was written on or their names, which only place looks. Every code block and
+ * table is a new object and no block is changed.
  */
-export const colourBlocks = (blocks: readonly ParsedBlock[], budget: CodeColourBudget): Promise<Block[]> =>
+export const colourBlocks = (
+  blocks: readonly ParsedBlock[],
+  budget: CodeColourBudget,
+  edges: ReadonlyMap<ParsedBlock, readonly TableEdge[]> = new Map(),
+): Promise<Block[]> =>
   Promise.all(
     blocks.map(async (block): Promise<Block> => {
+      if (block.kind === "table") {
+        const { align, head, rows } = block;
+        const placed = edges.get(block);
+        return placed === undefined
+          ? { kind: "table", align, head, rows }
+          : { kind: "table", align, head, rows, edges: placed };
+      }
       if (block.kind !== "code") return block;
       const coloured = await colourCode(block.text, block.language, budget);
       return "runs" in coloured ? { kind: "code", runs: coloured.runs } : { kind: "code", text: block.text };
     }),
   );
 
-async function shownOf(content: CardContent, budget: CodeColourBudget): Promise<CardShown> {
+async function shownOf(content: CardContent, readText: TextReader, budget: CodeColourBudget): Promise<CardShown> {
   switch (content.kind) {
-    case "readme":
-      return { kind: "readme", blocks: await colourBlocks(parseReadme(content.text), budget) };
+    case "readme": {
+      const parsed = readText(content.text);
+      const blocks = await colourBlocks(parsed, budget, placeSides(parsed, content.tableSides));
+      return content.tableLines === undefined
+        ? { kind: "readme", blocks }
+        : { kind: "readme", blocks, tableLines: content.tableLines };
+    }
     case "links":
       return {
         kind: "links",
@@ -112,7 +140,9 @@ async function shownOf(content: CardContent, budget: CodeColourBudget): Promise<
 
 /**
  * The page's cards, in page order, each with what it shows; on the owner's page, with the version each was read at.
- * `codeColours` (interfaces/web limits.ts) bounds the colouring of the whole page's code: one budget for all cards.
+ * `readText` reads every Text card of the page, in page order and before anything is awaited, so one reader can
+ * hold them all to one budget. `codeColours` (interfaces/web limits.ts) bounds the colouring of the whole page's
+ * code: one budget for all cards.
  */
 export const cardViews = (
   cards: readonly {
@@ -121,6 +151,7 @@ export const cardViews = (
     readonly surface?: CardSurface;
     readonly content: CardContent;
   }[],
+  readText: TextReader,
   codeColours: CodeColourLimits,
   versions?: ReadonlyMap<string, string>,
 ): Promise<CardView[]> => {
@@ -128,7 +159,7 @@ export const cardViews = (
   return Promise.all(
     cards.map(async ({ key, width, surface = "filled", content }) => {
       const version = versions?.get(key);
-      const shown = { key, width, surface, content, shown: await shownOf(content, budget) };
+      const shown = { key, width, surface, content, shown: await shownOf(content, readText, budget) };
       return version === undefined ? shown : { ...shown, version };
     }),
   );

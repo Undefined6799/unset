@@ -22,6 +22,12 @@ const HOSTILE_LANGUAGE = `"><img/src=/none/onerror=document.title='${PWNED}'>`;
 
 async function openStored(page: Page, stored: string) {
   expect((await openPage(page, OWN_PAGE))?.status()).toBe(200);
+  // The page finishes starting before the reload below. SvelteKit's start-up awaits the root layout's and the error
+  // page's scripts with nothing catching a failure (@sveltejs/kit 3.2.0 src/runtime/client/client.js start(), called
+  // uncaught from the page's own boot script, src/runtime/server/page/render.js), and WebKit reports a script load
+  // that a reload cancels as a page error, "Importing a module script failed", which the tests here hold to none
+  // (CI on #2013 at c30f664; main's 3a24b2e fails the same with the browser held to half a CPU).
+  await page.waitForLoadState("networkidle");
   await addCard(page, { kind: "readme", width: "full", surface: "filled", text: stored });
   await page.reload();
   await page.waitForLoadState("networkidle");
@@ -35,6 +41,12 @@ async function openEditor(page: Page, card: Locator) {
   const editor = dialog.getByRole("textbox", { name: "Text" });
   await expect(editor).toHaveAttribute("contenteditable", "true");
   return { dialog, editor };
+}
+
+/** A copy button shows Iconoir's copy icon and no word; its name comes from its label. */
+async function expectCopyIcon(button: Locator) {
+  await expect(button).toHaveText("");
+  await expect(button.locator("svg[aria-hidden='true']")).toHaveCount(1);
 }
 
 /** Deletes the newest Text card, the one this test added. */
@@ -255,10 +267,33 @@ test("a_code_block_copies_its_code_with_script_and_draws_no_button_without", asy
   await quiet.context().close();
   const { dialog } = await openEditor(page, card);
   await dialog.getByRole("tab", { name: "Preview" }).click();
+  await expectCopyIcon(dialog.getByRole("button", { name: "Copy code" }));
   await dialog.getByRole("button", { name: "Copy code" }).click();
   expect(await page.evaluate(() => (globalThis as unknown as { copied: string[] }).copied)).toEqual([
     "const a = 1;\n\n<b>x</b>",
   ]);
+  await page.keyboard.press("Escape");
+  expect(watched.pageErrors).toEqual([]);
+  expect(await pageNoise(page, watched)).toEqual({ consoleErrors: [], csp: [] });
+  await deleteNewest(page);
+});
+
+// Alex 2026-11-23: "just a copy icon would be fine no?". The editor's code block copies with the same icon and name.
+test("the_editor_code_block_copies_its_code_with_the_copy_icon", async ({ page }) => {
+  const watched = watch(page);
+  await page.addInitScript(() => {
+    const g = globalThis as unknown as { copied: string[]; navigator: { clipboard: unknown } };
+    g.copied = [];
+    Object.defineProperty(g.navigator, "clipboard", {
+      value: { writeText: async (text: string) => void g.copied.push(text) },
+    });
+  });
+  const card = await openStored(page, "```js\nconst b = 2;\n```");
+  const { dialog } = await openEditor(page, card);
+  const copy = dialog.getByRole("button", { name: "Copy code" });
+  await expectCopyIcon(copy);
+  await copy.click();
+  expect(await page.evaluate(() => (globalThis as unknown as { copied: string[] }).copied)).toEqual(["const b = 2;"]);
   await page.keyboard.press("Escape");
   expect(watched.pageErrors).toEqual([]);
   expect(await pageNoise(page, watched)).toEqual({ consoleErrors: [], csp: [] });

@@ -20,8 +20,7 @@ export const CARD_TEXT = {
   /** A carousel's buttons, which scroll it by one tile. */
   previous: (title: string) => `Previous in ${title || "Entries"}`,
   next: (title: string) => `Next in ${title || "Entries"}`,
-  /** A code block's button, drawn only with script; the name says what it copies, the button shows "Copy". */
-  copy: "Copy",
+  /** A code block's copy button, drawn only with script: it shows the copy icon, and this is its name. */
   copyCode: "Copy code",
 } as const;
 
@@ -79,6 +78,13 @@ export const CARD_EDIT = {
   write: "Write",
   preview: "Preview",
   previewEmpty: "Nothing to preview yet.",
+  /** The Text card's table lines (ADR 0110 point 2): one box per line, for every table in the card. */
+  tableLines: "Table lines",
+  headerLine: "Under the header",
+  rowLines: "Between rows",
+  columnLines: "Between columns",
+  outline: "Around the table",
+  previewFailed: "The preview could not load. Reload the page to see it.",
   save: "Save",
   add: "Add",
   cancel: "Cancel",
@@ -244,8 +250,16 @@ export const TEXT_MENUS = {
     tasks: "Task list",
     codeBlock: "Code",
     table: "Table",
+    math: "Math",
   },
-  format: { strong: "Bold", emphasis: "Italic", strike: "Strikethrough", code: "Inline code", link: "Link" },
+  format: {
+    strong: "Bold",
+    emphasis: "Italic",
+    strike: "Strikethrough",
+    code: "Inline code",
+    math: "Inline math",
+    link: "Link",
+  },
   /** What an empty line with the caret says. */
   hint: "Type / to choose a block, Shift+Enter for a new one",
   /** The handles above a table's column and beside its row, and their menus (target-look decision 7). */

@@ -6,24 +6,42 @@
 -->
 <script lang="ts">
 import type { Snippet } from "svelte";
-import type { Block, Inline, ListBlock } from "../../profile/types.ts";
+import type { MathNode } from "../../profile/math.ts";
+import { cellSides, sideClasses } from "../../profile/table-sides.ts";
+import type { Block, Inline, ListBlock, TableLines } from "../../profile/types.ts";
 
 let {
   blocks,
+  lines,
   codeTools,
 }: {
   blocks: readonly Block[];
+  /** The card's table switches (ADR 0110 point 2); left out, our look: header and row lines, no columns, no outline. */
+  lines?: TableLines;
   /** Drawn in each code block's corner with its code as stored, when given (readme-copy.svelte's Copy button). */
   codeTools?: Snippet<[string]>;
 } = $props();
+type TableShown = Extract<Block, { kind: "table" }>;
+/**
+ * Each cell's border classes, the header as row 0: the card's switches, then the edges a look placed on this table
+ * (table-sides.ts cellSides; ADR 0110 points 2 and 5).
+ */
+const cellLines = (table: TableShown): string[][] =>
+  cellSides(lines, table.edges ?? [], table.rows.length + 1, table.head.length).map((row) => row.map(sideClasses));
 /** The block's code as stored: a coloured block carries only its runs, which join back to it (code-colours.ts). */
 const codeText = (block: { readonly text: string } | { readonly runs: readonly { readonly text: string }[] }) =>
   "runs" in block ? block.runs.map((run) => run.text).join("") : block.text;
+// Each formula paints only inside its own box (contain: paint, CSS Containment 2), whatever its elements say: a
+// defence beside math.ts's allowlist, after the review of #2019 (nested \raisebox drew text over the page's header).
+// A formula's elements are MathML, so each is made in that namespace (svelte 5.57.3 svelte-element.js takes it from
+// the xmlns attribute); its names and attributes are math.ts's allowlists, and every string in it is a text node.
+const MATHML = "http://www.w3.org/1998/Math/MathML";
 /** A task's words as plain text, its checkbox's accessible name (WCAG 2.2 SC 4.1.2). */
 const plainText = (nodes: readonly Inline[]): string =>
   nodes
     .map((node) => {
       if (node.kind === "text" || node.kind === "code") return node.text;
+      if (node.kind === "math") return node.tex;
       if (node.kind === "break") return " ";
       return plainText(node.children);
     })
@@ -45,9 +63,15 @@ const HEADING_LOOK = [
 ] as const;
 </script>
 
+{#snippet mathml(node: MathNode)}
+  <svelte:element this={node.name} xmlns={MATHML} {...node.attrs}
+    >{#each node.children as child, k (k)}{#if typeof child === "string"}{child}{:else}{@render mathml(child)}{/if}{/each}</svelte:element
+  >
+{/snippet}
+
 {#snippet inline(nodes: readonly Inline[])}
   {#each nodes as node, i (i)}
-    {#if node.kind === "text"}{node.text}{:else if node.kind === "break"}<br />{:else if node.kind === "code"}<code class="rounded-sm bg-muted px-1 font-mono text-sm">{node.text}</code
+    {#if node.kind === "text"}{node.text}{:else if node.kind === "break"}<br />{:else if node.kind === "math"}<span class="inline-block max-w-full contain-paint">{@render mathml(node.tree)}</span>{:else if node.kind === "code"}<code class="rounded-sm bg-muted px-1 font-mono text-sm">{node.text}</code
       >{:else if node.kind === "strong"}<strong>{@render inline(node.children)}</strong
       >{:else if node.kind === "em"}<em>{@render inline(node.children)}</em
       >{:else if node.kind === "del"}<del>{@render inline(node.children)}</del
@@ -104,11 +128,12 @@ const HEADING_LOOK = [
       </div>
     {:else if block.kind === "table"}
       <!-- A wide table scrolls inside the card rather than widening it. -->
+      {@const sides = cellLines(block)}
       <div class="overflow-x-auto">
         <table class="w-full border-collapse text-sm">
           <thead>
             <tr>
-              {#each block.head as cell, c (c)}<th class="border-b border-input px-3 py-1.5 font-semibold {aligned(block.align[c])}"
+              {#each block.head as cell, c (c)}<th class="{sides[0]?.[c]} border-input px-3 py-1.5 font-semibold {aligned(block.align[c])}"
                   >{@render inline(cell)}</th
                 >{/each}
             </tr>
@@ -116,7 +141,7 @@ const HEADING_LOOK = [
           {#if block.rows.length > 0}
             <tbody>
               {#each block.rows as row, r (r)}<tr>
-                  {#each row as cell, c (c)}<td class="border-b border-input px-3 py-1.5 {aligned(block.align[c])}"
+                  {#each row as cell, c (c)}<td class="{sides[r + 1]?.[c]} border-input px-3 py-1.5 {aligned(block.align[c])}"
                       >{@render inline(cell)}</td
                     >{/each}
                 </tr>{/each}
@@ -124,6 +149,9 @@ const HEADING_LOOK = [
           {/if}
         </table>
       </div>
+    {:else if block.kind === "math"}
+      <!-- A wide formula scrolls inside the card rather than widening it, and paints nothing outside. -->
+      <div class="overflow-x-auto contain-paint">{@render mathml(block.tree)}</div>
     {:else if block.kind === "rule"}
       <hr />
     {/if}
