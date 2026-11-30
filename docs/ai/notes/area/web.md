@@ -78,16 +78,26 @@ files held back WebKit never fires the load event (it waits for the preloaded fi
 with `waitUntil: "commit"`. The stock controls are one file, `shell/index.ts`, loaded on every page with the core
 header (a visitor has the menu and Create too); the layout's `STOCK_MENUS` lists the native ids that have a stock
 version. `afterNavigate` also runs when the layout mounts (type `enter`): closing panels there lost a menu opened
-before the client started, so the close skips `enter`. Until More actions is moved (part 4) the native Create panel
-stays in the document for its row, and the stock Create menu has no fixed id. Part 3: the header's panels are the
+before the client started, so the close skips `enter`. Part 3: the header's panels are the
 stock Popover (`shell/header-panel.svelte`, `ui/popover` copied from the registry). bits-ui's Popover content has no
 role, so ours sets `role="dialog"` and `aria-labelledby`; it traps focus by default and does not lock scroll. The
 stock Popover content also has no height cap (the stock menu's has): ours adds
 `max-h-(--bits-popover-content-available-height)` and `overflow-y-auto`, or a panel runs off a short window. A
 Popover mounted already open gives focus back to whatever had focus at mount, so the hand-over focuses the new
 button first and opens after. The header bell is the server's link until the stock panel is in (no native popover
-button in between). The native Messages and Notifications panels also stay for More actions until part 4. A test
-finds a stock panel as `getByRole("dialog", { name })`, never by `[popover]` or the native id.
+button in between). A test finds a stock panel as `getByRole("dialog", { name })`, never by `[popover]` or the
+native id. Part 4: More actions under 640px is `header-menu.svelte` with a group heading and action rows; every
+native panel is drawn only while `stock === undefined`. A panel whose own button is not drawn sits under the button
+passed as `anchor` (bits-ui `customAnchor`); the library does not count a press on that element as outside, so
+the layout closes the panels when More actions opens (closing from the panel's own `onInteractOutside` failed in
+WebKit, where the menu had opened first and the panel's layer was no longer asked). bits-ui calls `onOpenChange` only for a change it made, so a panel
+opened by setting the bound `open` tells the shell through an effect. A row that opens a panel waits for the menu's
+`onOpenChangeComplete(false)`, then focuses the menu's button and opens the panel: opened at once, the closing menu
+and the opening panel both move focus. When a control's button stops being drawn (the width crosses 640px) bits-ui
+sets `visibility: hidden` on the open control and only sometimes closes it; a hidden open menu still holds
+`pointer-events: none` on the body, so the layout closes every stock control on that `matchMedia` change, and a test
+looks for the control by `[role="menu"]`, which sees a hidden one where `getByRole` does not. A client that runs with only the stock chunk refused is tested by fulfilling
+`**/_app/**/*.js` from `route.fetch()` and answering 404 where the body holds `dropdown-menu-content`.
 
 **A page's data address (P1.22h, 2026-11-23).** SvelteKit answers `<page>/__data.json` for every page route with the
 whole result of its server loads (root layout and page), whatever `csr` says (kit 3.2.0 `src/runtime/server/respond.js`
@@ -130,6 +140,26 @@ places looks by; `parse.blocks.test.ts` is its corpus. In the browser the reader
 Preview, loaded when Preview opens, on the owner's own text; the Preview's code colouring (`colourBlocks`, with CodeMirror's language list) is loaded there too, never by a static import in a component: one in `card-editor.svelte` put 90 KiB gzip on the owner's first load (257.8 against 167.7, measured at the merge of #2008). The reader's blocks are kept and frozen (text-reader.ts), so `colourBlocks` builds new code blocks and changes none. Vite's alias for `decode-named-character-reference`
 (`vite.config.ts`) must stay: the package's browser file writes to `innerHTML`, which Trusted Types refuses, and
 without it neither the Preview nor Milkdown reads a text holding `&amp;`.
+
+**Math (P1.21v, 2026-11-24).** The page's own parse also reads micromark-extension-math 3.1.0 (`$…$`, `$$…$$`) and
+draws a ```` ```math ```` block as a formula; `topBlocks` reads without it, so looks are still placed on CommonMark's
+blocks (ADR 0110 decision 5). `math.ts` draws a formula with KaTeX 0.16.47 (`output: "mathml"`, `trust: false`,
+`maxExpand` 100, `maxSize` 10), reads KaTeX's string back with parse5 8.0.1 and keeps only allowlisted MathML
+elements and attributes with plain values (no colour, style, link or picture); `readme.svelte` draws the tree with
+`svelte:element` and an `xmlns`, which svelte 5.57.3 takes as the element's namespace. A string from KaTeX never
+reaches the page. A formula KaTeX cannot read, longer than 2,000 characters, or past the card's 200 formulas or
+20,000 elements is its source. The math runs inside the same read (and deadline) as the Markdown; in the browser it
+is in the Preview's chunk only (about 119 KiB gzip with the reader), never on a first load. Between single dollars the page keeps
+Pandoc's rule, as Crepe 7.23.0 does (`remarkInlineMathGuardPlugin`), so "$5 and $10" stays words; the editor must too.
+micromark has already taken a refused span ("$5 **each** or $") as one node, so the page reads the Markdown between
+its dollars again, without math, rather than showing it as written (Codex on #2019); Crepe shows it as written. Each
+read again spends one of the card's 200 formulas, so thousands of refused spans cost what formulas may.
+The rule lives in `math-syntax.ts`, which imports nothing, so the editor shares it without KaTeX. The editor
+(`lib/editor/math.ts`) reads with remark-math 6.0.0: a formula in a line is a `math_inline` atom drawn by the same
+`drawMath` (KaTeX loads with the first formula), and a `$$` block is a code block with language `math`, edited in
+CodeMirror with the drawn formula below it, written back as `$$` (a ```` ```math ```` fence too). Saving writes every
+dollar that is a word as `\$` (mdast-util-math 3.0.0 `unsafe`), so a card with "$5" changes to "\$5" on its first
+edit; the page shows both as "$5".
 
 **Rules worth knowing.**
 - Only server files (`*.server.ts`, `+server.ts`, `hooks.server.ts`, `server.ts`, `lib/server/`) reach a domain or
