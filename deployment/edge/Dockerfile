@@ -5,7 +5,7 @@
 
 # Upstream base until P1.27s mirrors it (book edits 2026-10-06-p127-upstream-base-by-digest, 2026-10-07-p128-edge-bases-and-ratelimit-adr); removed by P1.27s.
 # hadolint ignore=DL3026
-FROM docker.io/library/caddy:2.11.9-builder-alpine@sha256:646fee578e680989ca5c7fd1ce6f1de574d19fd71ef2221810cc0510a9f40c86 AS build
+FROM docker.io/library/caddy:2.11.9-builder-alpine@sha256:86e132d1d6db8850352b2dbc15f82a4cb25363ac305ee41e11405873e5931f37 AS build
 # Module downloads go through the default proxy (proxy.golang.org) and are checked against the checksum database
 # (sum.golang.org); none of GONOSUMDB, GONOSUMCHECK, GOINSECURE, GOPRIVATE or an insecure flag is set. With
 # -mod=readonly the final `go build` fails if go.mod would change after xcaddy's `go get` and `go mod tidy` (Go 1.27:
